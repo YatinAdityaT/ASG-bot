@@ -56,16 +56,14 @@ log() {
 
 import_identity_mappings() {
     local importer="$deploy_root/scripts/deploy/import-identity-mappings.py"
-    local current_hash imported_hash=""
+    local current_hash transfer_contents
     [[ -f "$mapping_import_path" && -f "$importer" ]] || return 0
-    current_hash="$(sha256sum "$mapping_import_path" | cut -d' ' -f1)"
-    [[ -f "$mapping_import_hash_path" ]] &&
-        imported_hash="$(tr -d '[:space:]' <"$mapping_import_hash_path")"
-    if [[ "$current_hash" == "$imported_hash" ]]; then
-        rm -f "$mapping_import_path"
-        log "removed already imported identity mapping transfer"
+    transfer_contents="$(tr -d '[:space:]' <"$mapping_import_path")"
+    if [[ "$transfer_contents" == \
+        '{"version":1,"people":[],"imported":true}' ]]; then
         return 0
     fi
+    current_hash="$(sha256sum "$mapping_import_path" | cut -d' ' -f1)"
     if ! python "$importer" \
         --config "$config_path" \
         --deploy-root "$deploy_root" \
@@ -75,7 +73,12 @@ import_identity_mappings() {
     fi
     printf '%s' "$current_hash" >"$mapping_import_hash_path"
     rm -f "$mapping_import_path"
-    log "imported identity mappings and removed plaintext transfer"
+    if [[ -e "$mapping_import_path" ]]; then
+        printf '%s\n' \
+            '{"version":1,"people":[],"imported":true}' \
+            >"$mapping_import_path"
+    fi
+    log "imported identity mappings and scrubbed plaintext transfer"
 }
 
 sync_mobile_extension() {
