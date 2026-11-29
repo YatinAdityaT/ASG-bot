@@ -108,6 +108,7 @@ chromium_flags=(
     "--disable-crash-reporter"
     "--no-first-run"
     "--no-default-browser-check"
+    "--mute-audio"
     "--disable-background-timer-throttling"
     "--disable-backgrounding-occluded-windows"
     "--disable-renderer-backgrounding"
@@ -141,7 +142,7 @@ fi
 # itself needs on Google Play Termux.
 dbus-run-session -- "${browser_command[@]}" \
     "${chromium_flags[@]}" \
-    "https://meet.google.com/lookup/$meeting_code?companion=1" \
+    "https://meet.google.com/$meeting_code" \
     >"$state_root/logs/chromium.log" 2>&1 &
 browser_pid=$!
 printf '%s' "$browser_pid" >"$state_root/runtime/chromium.pid"

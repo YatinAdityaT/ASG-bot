@@ -187,8 +187,10 @@ def main():
         /you have joined the call|you(?:'|’)re in companion mode/i.test(
           document.body.innerText || ''
         );
-      const companion = controls.find(item =>
-        /(?:use|start) companion mode/i.test(item.innerText || '')
+      const regularJoin = controls.find(item =>
+        /^(?:join now|rejoin)(?: without microphone and camera)?$/i.test(
+          (item.getAttribute('aria-label') || item.innerText || '').trim()
+        )
       );
       const expand = controls.find(item =>
         (item.getAttribute('aria-label') || item.innerText || '').trim() ===
@@ -202,10 +204,16 @@ def main():
         return /^people$/i.test(label.trim()) &&
           item.getAttribute('aria-expanded') !== 'true';
       });
+      const companionActive =
+        /you have joined the call|you(?:'|’)re in companion mode/i.test(
+          document.body.innerText || ''
+        );
       return {
         inCall,
-        joinPoint: pointOf(companion || (!inCall ? expand : null)),
-        rosterPoint: pointOf(people || (inCall ? expand : null))
+        joinPoint: pointOf(regularJoin || (!inCall ? expand : null)),
+        rosterPoint: companionActive
+          ? pointOf(people || (inCall ? expand : null))
+          : null
       };
     })()"""
     pages = []

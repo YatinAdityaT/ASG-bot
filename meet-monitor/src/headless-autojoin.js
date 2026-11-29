@@ -38,31 +38,16 @@
     const controls = [...document.querySelectorAll(
       'button, [role="button"], [role="menuitem"]'
     )];
-    if (new URL(location.href).searchParams.get('companion') === '1') {
-      const joinButton = controls.find(control =>
-        /^join now$/i.test((control.innerText || '').trim())
-      );
-      if (!joinButton || Date.now() - lastJoinAttempt < RETRY_MS) return;
-      lastJoinAttempt = Date.now();
-      chrome.runtime.sendMessage({ kind: 'headlessCompanionJoin' })
-        .catch(() => {});
-      return;
-    }
-    const companionButton = controls
-      .find(control =>
-        /(?:use|start) companion mode/i.test(control.innerText || '')
-      );
-    if (!companionButton) {
-      controls
-        .find(control => /other ways to join/i.test(control.innerText || ''))
-        ?.click();
-      return;
-    }
+    const joinButton = controls.find(control =>
+      /^(?:join now|rejoin)(?: without microphone and camera)?$/i.test(
+        (control.getAttribute('aria-label') || control.innerText || '').trim()
+      )
+    );
+    if (!joinButton) return;
     if (Date.now() - lastJoinAttempt < RETRY_MS) return;
 
     lastJoinAttempt = Date.now();
-    chrome.runtime.sendMessage({ kind: 'headlessCompanionJoin' })
-      .catch(() => {});
+    joinButton.click();
   };
 
   ensureJoined();

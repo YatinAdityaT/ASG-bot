@@ -19,6 +19,7 @@
   let observer = null;
   let stopped = false;
   let chatOpened = false;
+  let wasInCall = false;
   let displayBlackoutEnabled = false;
   let screenWakeLock = null;
   const BLACKOUT_ID = 'meet-monitor-display-blackout';
@@ -164,9 +165,17 @@
 
   const scan = () => {
     if (stopped) return;
-    if (window.MMMeetCall?.isInCall(document)) {
-      chatOpened = window.MMMeetChat?.openChat(document) || chatOpened;
+    const inCall = window.MMMeetCall?.isInCall(document) === true;
+    if (!inCall) {
+      if (wasInCall) resetTrackingBaseline();
+      wasInCall = false;
+      return;
     }
+    if (!wasInCall) {
+      resetTrackingBaseline();
+      wasInCall = true;
+    }
+    chatOpened = window.MMMeetChat?.openChat(document) || chatOpened;
     const groups = new Map();
     for (const tile of document.querySelectorAll(S.tileSel)) {
       const id = tile.getAttribute(S.idAttr);
