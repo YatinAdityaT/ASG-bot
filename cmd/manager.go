@@ -256,6 +256,16 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 	// })
 
 	// Admin-only commands
+	if cm.statusProvider != nil {
+		cm.RegisterCommand(Command{
+			Name:           "/selftest",
+			Description:    "[Admin only] Verifies routing, database, WhatsApp, and Meet monitoring.",
+			Regex:          regexp.MustCompile(`^/selftest$`),
+			Callback:       cm.handleSelfTest,
+			IsAdminCommand: true,
+		})
+	}
+
 	cm.RegisterCommand(Command{
 		Name:           "/adminhelp",
 		Description:    "[Admin only] Lists all administrator commands.",

@@ -850,6 +850,52 @@ func TestStatusNeverSeenResponseExact(t *testing.T) {
 	}
 }
 
+func TestSelfTestReportsHealthyRuntime(t *testing.T) {
+	now := time.Date(2026, time.November, 29, 8, 30, 0, 0, time.UTC)
+	heartbeat := now.Add(-6 * time.Second)
+	sender := &fakeSender{}
+	manager := NewCommandManager(
+		sender,
+		[]string{"456"},
+		nil,
+		WithStatusProvider(&fakeStatusProvider{status: meetmonitor.Status{
+			BotOnline:         true,
+			WhatsAppConnected: true,
+			MonitorState:      "online",
+			LastHeartbeatAt:   &heartbeat,
+			Meeting:           "jpy-ymgz-tdo",
+			Participants:      5,
+			ForwardingEnabled: true,
+			ExtensionVersion:  "1.12.12",
+		}}),
+		WithClock(func() time.Time { return now }),
+	)
+
+	if err := manager.RouteMessage(
+		openTestDB(t),
+		context.Background(),
+		messageEvent("/selftest"),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	want := strings.Join([]string{
+		"Self-test: PASS",
+		"• Group routing: PASS",
+		"• Admin access: PASS",
+		"• Database: PASS",
+		"• Bot runtime: PASS",
+		"• WhatsApp: PASS",
+		"• Meet monitor: PASS — 6s ago",
+		"• Roster: PASS — 5 entries",
+		"• Forwarding: PASS",
+		"• Extension: PASS — 1.12.12",
+	}, "\n")
+	if got := sentText(t, sender); got != want {
+		t.Fatalf("self-test reply = %q, want %q", got, want)
+	}
+}
+
 func TestStatusOfflineResponseFormatsMinutesAndForwardingOff(t *testing.T) {
 	now := time.Date(2026, time.November, 3, 12, 0, 0, 0, time.UTC)
 	heartbeat := now.Add(-5*time.Minute - 45*time.Second)

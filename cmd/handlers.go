@@ -126,6 +126,76 @@ func (cm *CommandManager) handleStatus(ctx context.Context, client utils.Message
 	return utils.ReplyToMessage(ctx, client, info.Chat, strings.Join(lines, "\n"), info.ID, info.Sender)
 }
 
+func (cm *CommandManager) handleSelfTest(
+	db *sql.DB,
+	ctx context.Context,
+	client utils.MessageSender,
+	commandCtx CommandContext,
+	_ []string,
+) error {
+	status, statusErr := cm.statusProvider.Status(ctx)
+	now := cm.now()
+	databaseOK := db != nil && db.PingContext(ctx) == nil
+	heartbeatFresh := status.LastHeartbeatAt != nil &&
+		now.Sub(*status.LastHeartbeatAt) >= 0 &&
+		now.Sub(*status.LastHeartbeatAt) <= time.Minute
+
+	type check struct {
+		name   string
+		passed bool
+		detail string
+	}
+	checks := []check{
+		{name: "Group routing", passed: true},
+		{name: "Admin access", passed: true},
+		{name: "Database", passed: databaseOK},
+		{name: "Bot runtime", passed: statusErr == nil && status.BotOnline},
+		{name: "WhatsApp", passed: statusErr == nil && status.WhatsAppConnected},
+		{
+			name:   "Meet monitor",
+			passed: statusErr == nil && status.MonitorState == "online" && heartbeatFresh,
+			detail: heartbeatAgeString(now, status.MonitorState, status.LastHeartbeatAt),
+		},
+		{
+			name:   "Roster",
+			passed: statusErr == nil && status.MonitorState == "online" && status.Participants > 0,
+			detail: fmt.Sprintf("%d entries", status.Participants),
+		},
+		{
+			name:   "Forwarding",
+			passed: statusErr == nil && status.ForwardingEnabled,
+		},
+		{
+			name:   "Extension",
+			passed: statusErr == nil && strings.TrimSpace(status.ExtensionVersion) != "",
+			detail: extensionVersionString(status.ExtensionVersion),
+		},
+	}
+
+	allPassed := true
+	lines := make([]string, 1, len(checks)+1)
+	for _, item := range checks {
+		if !item.passed {
+			allPassed = false
+		}
+		result := boolString(item.passed, "PASS", "FAIL")
+		if item.detail != "" {
+			result += " — " + item.detail
+		}
+		lines = append(lines, fmt.Sprintf("• %s: %s", item.name, result))
+	}
+	lines[0] = "Self-test: " + boolString(allPassed, "PASS", "FAIL")
+	info := commandCtx.Info
+	return utils.ReplyToMessage(
+		ctx,
+		client,
+		info.Chat,
+		strings.Join(lines, "\n"),
+		info.ID,
+		info.Sender,
+	)
+}
+
 func (cm *CommandManager) handleMeetMessage(
 	db *sql.DB,
 	ctx context.Context,
