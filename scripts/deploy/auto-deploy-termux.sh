@@ -38,6 +38,8 @@ bot_stderr="$log_dir/bot.stderr.log"
 config_path="$state_root/config.local.json"
 deployed_commit_path="$runtime_dir/deployed-commit.txt"
 deployed_config_hash_path="$runtime_dir/deployed-config-hash.txt"
+mapping_import_path="${ASG_BOT_MAPPING_IMPORT:-/sdcard/Download/asg-mappings.json}"
+mapping_import_hash_path="$runtime_dir/imported-mappings-hash.txt"
 bot_pid_path="$runtime_dir/bot.pid"
 runtime_mode_path="$runtime_dir/runtime-mode.txt"
 current_binary="$runtime_dir/asg-bot"
@@ -50,6 +52,30 @@ headless_runner_pid_path="$headless_root/runtime/runner.pid"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
+}
+
+import_identity_mappings() {
+    local importer="$deploy_root/scripts/deploy/import-identity-mappings.py"
+    local current_hash imported_hash=""
+    [[ -f "$mapping_import_path" && -f "$importer" ]] || return 0
+    current_hash="$(sha256sum "$mapping_import_path" | cut -d' ' -f1)"
+    [[ -f "$mapping_import_hash_path" ]] &&
+        imported_hash="$(tr -d '[:space:]' <"$mapping_import_hash_path")"
+    if [[ "$current_hash" == "$imported_hash" ]]; then
+        rm -f "$mapping_import_path"
+        log "removed already imported identity mapping transfer"
+        return 0
+    fi
+    if ! python "$importer" \
+        --config "$config_path" \
+        --deploy-root "$deploy_root" \
+        --input "$mapping_import_path" >>"$deploy_log" 2>&1; then
+        log "identity mapping import failed; transfer file retained"
+        return 1
+    fi
+    printf '%s' "$current_hash" >"$mapping_import_hash_path"
+    rm -f "$mapping_import_path"
+    log "imported identity mappings and removed plaintext transfer"
 }
 
 sync_mobile_extension() {
@@ -203,6 +229,9 @@ if [[ ! -d "$deploy_root/.git" ]]; then
 fi
 if [[ ! -f "$config_path" ]]; then
     log "deployment failed: missing $config_path"
+    exit 1
+fi
+if ! import_identity_mappings; then
     exit 1
 fi
 
