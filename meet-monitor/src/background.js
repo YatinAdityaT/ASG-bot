@@ -905,7 +905,13 @@ async function receiveObservation(message, sender) {
     if (change?.type === 'chat_message') continue;
     historyIds.push(await appendHistory(change, sequence, 'pending'));
   }
-  const accepted = await queueSnapshotForSession(session, false);
+  const heartbeatDue = !Number.isFinite(session.lastServerSuccessAt) ||
+    now - session.lastServerSuccessAt >= HEARTBEAT_MS;
+  const accepted = await queueSnapshotForSession(
+    session,
+    heartbeatDue,
+    heartbeatDue
+  );
   if (historyIds.length) {
     const deliveryState = accepted
       ? 'accepted'
