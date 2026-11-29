@@ -188,7 +188,12 @@ def main():
           document.body.innerText || ''
         );
       const regularJoin = controls.find(item =>
-        /^(?:join now|rejoin)(?: without microphone and camera)?$/i.test(
+        /^(?:(?:join now|rejoin)(?: without microphone and camera)?|switch here)$/i.test(
+          (item.getAttribute('aria-label') || item.innerText || '').trim()
+        )
+      );
+      const activeDevice = controls.find(item =>
+        /^turn off (?:microphone|camera)(?:\s|$)/i.test(
           (item.getAttribute('aria-label') || item.innerText || '').trim()
         )
       );
@@ -210,7 +215,11 @@ def main():
         );
       return {
         inCall,
-        joinPoint: pointOf(regularJoin || (!inCall ? expand : null)),
+        joinPoint: pointOf(
+          (!inCall ? activeDevice : null) ||
+          regularJoin ||
+          (!inCall ? expand : null)
+        ),
         rosterPoint: companionActive
           ? pointOf(people || (inCall ? expand : null))
           : null

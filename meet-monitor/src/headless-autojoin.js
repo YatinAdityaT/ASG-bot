@@ -38,8 +38,17 @@
     const controls = [...document.querySelectorAll(
       'button, [role="button"], [role="menuitem"]'
     )];
+    const activeDevices = controls.filter(control =>
+      /^turn off (?:microphone|camera)(?:\s|$)/i.test(
+        (control.getAttribute('aria-label') || control.innerText || '').trim()
+      )
+    );
+    if (activeDevices.length) {
+      activeDevices.forEach(control => control.click());
+      return;
+    }
     const joinButton = controls.find(control =>
-      /^(?:join now|rejoin)(?: without microphone and camera)?$/i.test(
+      /^(?:(?:join now|rejoin)(?: without microphone and camera)?|switch here)$/i.test(
         (control.getAttribute('aria-label') || control.innerText || '').trim()
       )
     );
