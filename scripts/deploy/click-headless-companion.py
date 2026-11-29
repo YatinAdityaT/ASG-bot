@@ -213,6 +213,11 @@ def main():
         /you have joined the call|you(?:'|’)re in companion mode/i.test(
           document.body.innerText || ''
         );
+      const chat = controls.find(item =>
+        /^(?:chat with everyone|show chat)$/i.test(
+          (item.getAttribute('aria-label') || item.innerText || '').trim()
+        ) && item.getAttribute('aria-expanded') !== 'true'
+      );
       return {
         inCall,
         joinPoint: pointOf(
@@ -222,7 +227,7 @@ def main():
         ),
         rosterPoint: companionActive
           ? pointOf(people || (inCall ? expand : null))
-          : null
+          : pointOf(inCall ? chat : null)
       };
     })()"""
     pages = []
