@@ -183,6 +183,8 @@ def main():
         /leave call/i.test(
           `${item.getAttribute('aria-label') || ''} ${item.innerText || ''}`
         )
+      ) || /you have joined the call|you(?:'|’)re in companion mode/i.test(
+        document.body.innerText || ''
       );
       const companion = controls.find(item =>
         /(?:use|start) companion mode/i.test(item.innerText || '')
@@ -201,8 +203,8 @@ def main():
       });
       return {
         inCall,
-        joinPoint: pointOf(companion || expand),
-        rosterPoint: pointOf(people)
+        joinPoint: pointOf(companion || (!inCall ? expand : null)),
+        rosterPoint: pointOf(people || (inCall ? expand : null))
       };
     })()"""
     pages = []
