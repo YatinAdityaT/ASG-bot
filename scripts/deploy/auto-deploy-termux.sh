@@ -46,6 +46,7 @@ previous_binary="$runtime_dir/asg-bot.previous"
 lock_dir="$runtime_dir/deploy.lock"
 headless_root="$state_root/headless-meet"
 headless_supervisor_pid_path="$headless_root/runtime/supervisor.pid"
+headless_runner_pid_path="$headless_root/runtime/runner.pid"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
@@ -125,18 +126,32 @@ headless_monitor_is_running() {
 }
 
 stop_headless_monitor() {
-    local pid
-    pid="$(read_pid "$headless_supervisor_pid_path")" || {
-        rm -f "$headless_supervisor_pid_path"
-        return
-    }
-    kill "$pid" 2>/dev/null || true
-    for _ in {1..30}; do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.2
-    done
-    kill -KILL "$pid" 2>/dev/null || true
+    local pid="" runner_pid=""
+    pid="$(read_pid "$headless_supervisor_pid_path" 2>/dev/null || true)"
+    runner_pid="$(read_pid "$headless_runner_pid_path" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        # The supervisor allows Chromium six seconds to stop before
+        # force-killing its process group. Let that cleanup finish.
+        for _ in {1..75}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    if [[ "$runner_pid" =~ ^[0-9]+$ ]] &&
+        kill -0 "$runner_pid" 2>/dev/null; then
+        kill -TERM -- "-$runner_pid" 2>/dev/null ||
+            kill -TERM "$runner_pid" 2>/dev/null || true
+        for _ in {1..30}; do
+            kill -0 "$runner_pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -KILL -- "-$runner_pid" 2>/dev/null ||
+            kill -KILL "$runner_pid" 2>/dev/null || true
+    fi
     rm -f "$headless_supervisor_pid_path"
+    rm -f "$headless_runner_pid_path"
 }
 
 manage_headless_monitor() {
