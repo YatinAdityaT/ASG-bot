@@ -183,9 +183,10 @@ def main():
         /leave call/i.test(
           `${item.getAttribute('aria-label') || ''} ${item.innerText || ''}`
         )
-      ) || /you have joined the call|you(?:'|’)re in companion mode/i.test(
-        document.body.innerText || ''
-      );
+      ) || document.querySelector('[data-participant-id]') !== null ||
+        /you have joined the call|you(?:'|’)re in companion mode/i.test(
+          document.body.innerText || ''
+        );
       const companion = controls.find(item =>
         /(?:use|start) companion mode/i.test(item.innerText || '')
       );
