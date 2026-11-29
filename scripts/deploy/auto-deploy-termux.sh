@@ -49,6 +49,9 @@ lock_dir="$runtime_dir/deploy.lock"
 headless_root="$state_root/headless-meet"
 headless_supervisor_pid_path="$headless_root/runtime/supervisor.pid"
 headless_runner_pid_path="$headless_root/runtime/runner.pid"
+attendance_tunnel_token_path="$state_root/attendance-tunnel.token"
+attendance_tunnel_pid_path="$runtime_dir/attendance-tunnel.pid"
+attendance_tunnel_log="$log_dir/attendance-tunnel.log"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
@@ -211,6 +214,62 @@ manage_headless_monitor() {
     fi
 }
 
+attendance_tunnel_is_running() {
+    local pid
+    pid="$(read_pid "$attendance_tunnel_pid_path")" || return 1
+    kill -0 "$pid" 2>/dev/null
+}
+
+stop_attendance_tunnel() {
+    local pid
+    pid="$(read_pid "$attendance_tunnel_pid_path")" || {
+        rm -f "$attendance_tunnel_pid_path"
+        return
+    }
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        for _ in {1..30}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$attendance_tunnel_pid_path"
+}
+
+manage_attendance_tunnel() {
+    local target="$1" token
+    if [[ "$target" != "termux" || ! -s "$attendance_tunnel_token_path" ]]; then
+        if attendance_tunnel_is_running; then
+            stop_attendance_tunnel
+            log "stopped attendance tunnel"
+        fi
+        return
+    fi
+    if attendance_tunnel_is_running; then
+        return
+    fi
+    if ! command -v cloudflared >/dev/null 2>&1; then
+        log "warning: attendance tunnel token exists but cloudflared is unavailable"
+        return
+    fi
+    token="$(tr -d '[:space:]' <"$attendance_tunnel_token_path")"
+    if [[ -z "$token" ]]; then
+        log "warning: attendance tunnel token is empty"
+        return
+    fi
+    nohup cloudflared tunnel --no-autoupdate run --token "$token" \
+        >>"$attendance_tunnel_log" 2>&1 </dev/null &
+    echo "$!" >"$attendance_tunnel_pid_path"
+    sleep 1
+    if attendance_tunnel_is_running; then
+        log "started attendance tunnel"
+    else
+        rm -f "$attendance_tunnel_pid_path"
+        log "warning: attendance tunnel exited during startup"
+    fi
+}
+
 if [[ -d "$lock_dir" ]]; then
     existing_pid=""
     [[ -f "$lock_dir/pid" ]] && existing_pid="$(cat "$lock_dir/pid" 2>/dev/null || true)"
@@ -285,6 +344,7 @@ deployed_config_hash=""
 if [[ "$deployed_commit" == "$remote_commit" && -x "$current_binary" ]]; then
     sync_mobile_extension
     manage_headless_monitor "$active_monitor_target"
+    manage_attendance_tunnel "$active_target"
     if [[ "$active_target" != "termux" ]]; then
         if bot_is_running; then
             stop_bot
@@ -369,6 +429,7 @@ if [[ "$active_monitor_target" == "termux" ]] &&
 fi
 sync_mobile_extension
 manage_headless_monitor "$active_monitor_target"
+manage_attendance_tunnel "$active_target"
 stop_bot
 rm -f "$previous_binary"
 [[ -f "$current_binary" ]] && mv "$current_binary" "$previous_binary"

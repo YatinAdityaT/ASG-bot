@@ -131,6 +131,12 @@ func (server *Server) Start(ctx context.Context) <-chan error {
 }
 
 func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Request) {
+	if request.URL.Path == "/attendance" ||
+		strings.HasPrefix(request.URL.Path, "/attendance/") {
+		server.serveAttendance(writer, request)
+		return
+	}
+
 	origin := request.Header.Get("Origin")
 	if origin != "" {
 		writer.Header().Set("Vary", "Origin")

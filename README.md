@@ -62,6 +62,10 @@ stable group IDs live in the ignored local file. Copy `config.example.json` to
 | `ASG_BOT_API_TARGET_GROUP` | When API enabled | Legacy API destination setting; Meet reflection uses the Meet notification group below. |
 | `ASG_BOT_MEET_NOTIFICATION_GROUP` | No | Destination for every Meet-originated event and message. Defaults to the first allowed group other than the Accountability group. |
 | `ASG_BOT_API_ALLOWED_ORIGINS` | No | Comma-separated exact `chrome-extension://<extension-id>` origins. Empty denies browser cross-origin requests while allowing clients that send no `Origin`, such as curl. |
+| `ASG_BOT_ATTENDANCE_ENABLED` | No | Enables the private dashboard at `/attendance/`. Requires the API and defaults to `false`. |
+| `ASG_BOT_ATTENDANCE_EMAIL` | When attendance enabled | Lowercase login email for the initial dashboard administrator. |
+| `ASG_BOT_ATTENDANCE_PASSWORD_HASH` | When attendance enabled | Bcrypt password hash. Store only the hash, never the plaintext password. |
+| `ASG_BOT_ATTENDANCE_SESSION_SECRET` | When attendance enabled | Random session-signing secret containing at least 32 characters. |
 
 Whitespace around comma-separated entries is removed, but empty entries are
 invalid. Obtain the numeric group JID from trusted WhatsApp/whatsmeow diagnostic
@@ -72,7 +76,9 @@ Meet notification group. The Accountability group receives no Meet reflection.
 The JSON file accepts the equivalent keys `adminNumbers`, `allowedGroups`,
 `accountabilityGroup`, `dbPath`, `logLevel`, `apiEnabled`, `apiAddr`,
 `meetCode`, `apiToken`, `apiTargetGroup`, `meetNotificationGroup`, and
-`apiAllowedOrigins`. Unknown keys are rejected to catch configuration typos.
+`apiAllowedOrigins`, `attendanceEnabled`, `attendanceEmail`,
+`attendancePasswordHash`, and `attendanceSessionSecret`. Unknown keys are
+rejected to catch configuration typos.
 
 Example for the current PowerShell session:
 
@@ -325,10 +331,54 @@ five times with delays of 5 seconds, 30 seconds, 2 minutes, and 10 minutes;
 the fifth failed attempt becomes `failed`.
 
 All routes, including `/healthz`, require the bearer token. The service also
-limits each remote address to 30 requests per minute. Treat the token, database,
+limits each remote address to 120 requests per minute. Treat the token, database,
 group JIDs, and API responses as secrets. Do not log request bodies or tokens,
 put tokens in URLs, commit them, or embed them in a distributed extension.
 Use a per-install secret storage mechanism for the extension.
+
+### Private attendance dashboard
+
+When attendance is enabled, accepted Meet roster snapshots are converted into
+durable attendance spans in the existing private SQLite database. The dashboard
+at `/attendance/` provides day, week, month, and year views in IST. It excludes
+the monitor account, resolves configured Meet aliases to canonical names, and
+marks monitor outages as unknown gaps instead of claiming that someone left.
+The browser API never returns WhatsApp JIDs, phone numbers, or Google
+participant IDs.
+
+The dashboard has its own email/password login and a signed, secure session
+cookie; the bearer token used by the Meet extension is not exposed to the
+browser. Put these values only in the private runtime configuration:
+
+```json
+{
+  "attendanceEnabled": true,
+  "attendanceEmail": "admin@example.com",
+  "attendancePasswordHash": "$2a$...",
+  "attendanceSessionSecret": "at-least-32-random-characters"
+}
+```
+
+For `attendance.yatin-aditya.in`, create a remotely managed Cloudflare Tunnel
+and add a public hostname with service
+`http://127.0.0.1:8080`. Cloudflare creates the DNS route. Copy the tunnel token
+to a private file in Termux and install it without putting the token in Git or
+shell history:
+
+```sh
+umask 077
+cat >"$HOME/attendance-tunnel.token"
+# Paste the token, press Enter, then Ctrl-D.
+./scripts/deploy/configure-attendance-tunnel-termux.sh \
+  --token-file "$HOME/attendance-tunnel.token"
+rm -f "$HOME/attendance-tunnel.token"
+```
+
+The phone deploy supervisor starts and recovers this named tunnel. Its private
+token is stored at
+`~/.local/share/asg-bot-deploy/attendance-tunnel.token`; logs are written to
+`~/.local/share/asg-bot-deploy/logs/attendance-tunnel.log`. Cloudflare Access
+can be added as a second authentication layer later.
 
 ### Chrome extension and Cloudflare Tunnel
 

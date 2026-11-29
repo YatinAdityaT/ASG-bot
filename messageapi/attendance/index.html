@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Focused attendance</title>
+  <link rel="stylesheet" href="/attendance/assets/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Focused accountability</p>
+      <h1>Attendance</h1>
+    </div>
+    <form method="post" action="/attendance/logout">
+      <button class="quiet" type="submit">Sign out</button>
+    </form>
+  </header>
+
+  <main>
+    <section class="toolbar" aria-label="Calendar controls">
+      <div class="date-nav">
+        <button id="previous" class="icon-button" type="button" aria-label="Previous period">←</button>
+        <button id="today" class="quiet" type="button">Today</button>
+        <button id="next" class="icon-button" type="button" aria-label="Next period">→</button>
+      </div>
+      <h2 id="period-label">Loading…</h2>
+      <div class="view-switcher" role="group" aria-label="Calendar view">
+        <button type="button" data-view="day">Day</button>
+        <button type="button" data-view="week">Week</button>
+        <button type="button" data-view="month">Month</button>
+        <button type="button" data-view="year">Year</button>
+      </div>
+    </section>
+
+    <section class="filters">
+      <label>Person
+        <select id="person-filter">
+          <option value="">Everyone</option>
+        </select>
+      </label>
+      <p id="refresh-status" class="muted" role="status">Loading attendance…</p>
+    </section>
+
+    <section id="summary" class="summary-grid" aria-label="Attendance summary"></section>
+    <section id="calendar" class="calendar-card" aria-live="polite"></section>
+    <p class="footnote">
+      Times use India Standard Time. Dashed spans indicate that monitoring ended unexpectedly.
+    </p>
+  </main>
+
+  <script src="/attendance/assets/app.js" defer></script>
+</body>
+</html>

@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -35,33 +38,41 @@ var (
 )
 
 type Config struct {
-	AdminNumbers          []string
-	AllowedGroups         []string
-	AccountabilityGroup   string
-	DBPath                string
-	LogLevel              string
-	APIEnabled            bool
-	APIAddr               string
-	MeetCode              string
-	APIToken              string
-	APITargetGroup        string
-	MeetNotificationGroup string
-	APIAllowedOrigins     []string
+	AdminNumbers            []string
+	AllowedGroups           []string
+	AccountabilityGroup     string
+	DBPath                  string
+	LogLevel                string
+	APIEnabled              bool
+	APIAddr                 string
+	MeetCode                string
+	APIToken                string
+	APITargetGroup          string
+	MeetNotificationGroup   string
+	APIAllowedOrigins       []string
+	AttendanceEnabled       bool
+	AttendanceEmail         string
+	AttendancePasswordHash  string
+	AttendanceSessionSecret string
 }
 
 type fileConfig struct {
-	AdminNumbers          []string `json:"adminNumbers"`
-	AllowedGroups         []string `json:"allowedGroups"`
-	AccountabilityGroup   string   `json:"accountabilityGroup"`
-	DBPath                string   `json:"dbPath"`
-	LogLevel              string   `json:"logLevel"`
-	APIEnabled            *bool    `json:"apiEnabled"`
-	APIAddr               string   `json:"apiAddr"`
-	MeetCode              string   `json:"meetCode"`
-	APIToken              string   `json:"apiToken"`
-	APITargetGroup        string   `json:"apiTargetGroup"`
-	MeetNotificationGroup string   `json:"meetNotificationGroup"`
-	APIAllowedOrigins     []string `json:"apiAllowedOrigins"`
+	AdminNumbers            []string `json:"adminNumbers"`
+	AllowedGroups           []string `json:"allowedGroups"`
+	AccountabilityGroup     string   `json:"accountabilityGroup"`
+	DBPath                  string   `json:"dbPath"`
+	LogLevel                string   `json:"logLevel"`
+	APIEnabled              *bool    `json:"apiEnabled"`
+	APIAddr                 string   `json:"apiAddr"`
+	MeetCode                string   `json:"meetCode"`
+	APIToken                string   `json:"apiToken"`
+	APITargetGroup          string   `json:"apiTargetGroup"`
+	MeetNotificationGroup   string   `json:"meetNotificationGroup"`
+	APIAllowedOrigins       []string `json:"apiAllowedOrigins"`
+	AttendanceEnabled       *bool    `json:"attendanceEnabled"`
+	AttendanceEmail         string   `json:"attendanceEmail"`
+	AttendancePasswordHash  string   `json:"attendancePasswordHash"`
+	AttendanceSessionSecret string   `json:"attendanceSessionSecret"`
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -137,6 +148,21 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("ASG_BOT_API_ENABLED must be true or false")
 	}
+	attendanceEnabledRaw := strings.TrimSpace(value(
+		"ASG_BOT_ATTENDANCE_ENABLED",
+		boolText(fileValues.AttendanceEnabled),
+	))
+	switch {
+	case attendanceEnabledRaw == "", strings.EqualFold(attendanceEnabledRaw, "false"):
+		cfg.AttendanceEnabled = false
+	case strings.EqualFold(attendanceEnabledRaw, "true"):
+		cfg.AttendanceEnabled = true
+	default:
+		return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_ENABLED must be true or false")
+	}
+	if cfg.AttendanceEnabled && !cfg.APIEnabled {
+		return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_ENABLED requires ASG_BOT_API_ENABLED")
+	}
 	if !cfg.APIEnabled {
 		return cfg, nil
 	}
@@ -199,6 +225,30 @@ func Load(getenv func(string) string) (Config, error) {
 	))
 	if err != nil {
 		return Config{}, err
+	}
+	if cfg.AttendanceEnabled {
+		cfg.AttendanceEmail = strings.ToLower(strings.TrimSpace(value(
+			"ASG_BOT_ATTENDANCE_EMAIL",
+			fileValues.AttendanceEmail,
+		)))
+		cfg.AttendancePasswordHash = strings.TrimSpace(value(
+			"ASG_BOT_ATTENDANCE_PASSWORD_HASH",
+			fileValues.AttendancePasswordHash,
+		))
+		cfg.AttendanceSessionSecret = strings.TrimSpace(value(
+			"ASG_BOT_ATTENDANCE_SESSION_SECRET",
+			fileValues.AttendanceSessionSecret,
+		))
+		address, emailErr := mail.ParseAddress(cfg.AttendanceEmail)
+		if emailErr != nil || address.Address != cfg.AttendanceEmail {
+			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_EMAIL must be an email address")
+		}
+		if _, err := bcrypt.Cost([]byte(cfg.AttendancePasswordHash)); err != nil {
+			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_PASSWORD_HASH must be a bcrypt hash")
+		}
+		if utf8.RuneCountInString(cfg.AttendanceSessionSecret) < 32 {
+			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_SESSION_SECRET must contain at least 32 characters")
+		}
 	}
 	return cfg, nil
 }

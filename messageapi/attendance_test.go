@@ -1,0 +1,301 @@
+package messageapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"whatsappBot/config"
+	appdb "whatsappBot/db"
+	"whatsappBot/meetmonitor"
+	"whatsappBot/messageapi"
+	"whatsappBot/outbound"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const attendancePassword = "private-test-password"
+
+func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
+	server, _ := newFixture(t, func() time.Time { return fixedNow })
+	response := request(t, server.Handler(), http.MethodGet, "/attendance/", nil, nil)
+	assertError(t, response, http.StatusNotFound, "not_found")
+
+	server, _, _ = newAttendanceFixture(t)
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/", nil, nil)
+	if response.Code != http.StatusSeeOther ||
+		response.Header().Get("Location") != "/attendance/login" {
+		t.Fatalf("private page response = %d %#v", response.Code, response.Header())
+	}
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/api/spans", nil, nil)
+	assertError(t, response, http.StatusUnauthorized, "unauthorized")
+
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/styles.css", nil, nil)
+	if response.Code != http.StatusOK ||
+		response.Header().Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Fatalf("login stylesheet response = %d %#v", response.Code, response.Header())
+	}
+}
+
+func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
+	server, current, participantID := newAttendanceFixture(t)
+	handler := server.Handler()
+
+	invalid := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader(url.Values{
+			"email":    {"owner@example.com"},
+			"password": {"wrong"},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	if invalid.Code != http.StatusSeeOther ||
+		invalid.Header().Get("Location") != "/attendance/login?error=1" {
+		t.Fatalf("invalid login response = %d %#v", invalid.Code, invalid.Header())
+	}
+
+	login := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader(url.Values{
+			"email":    {"OWNER@example.com"},
+			"password": {attendancePassword},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	if login.Code != http.StatusSeeOther ||
+		login.Header().Get("Location") != "/attendance/" {
+		t.Fatalf("login response = %d %#v", login.Code, login.Header())
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login cookies = %#v", cookies)
+	}
+	cookie := cookies[0]
+	if !cookie.HttpOnly || !cookie.Secure ||
+		cookie.SameSite != http.SameSiteLaxMode ||
+		cookie.Path != "/attendance" {
+		t.Fatalf("session cookie = %#v", cookie)
+	}
+
+	query := url.Values{
+		"from": {fixedNow.Add(-time.Minute).Format(time.RFC3339)},
+		"to":   {fixedNow.Add(time.Hour).Format(time.RFC3339)},
+	}
+	api := request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/api/spans?"+query.Encode(),
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
+	)
+	if api.Code != http.StatusOK {
+		t.Fatalf("attendance API response = %d %q", api.Code, api.Body.String())
+	}
+	var body struct {
+		Spans []struct {
+			Name     string `json:"name"`
+			Username string `json:"username"`
+			MeetName string `json:"meetName"`
+			Open     bool   `json:"open"`
+		} `json:"spans"`
+	}
+	decodeResponse(t, api, &body)
+	if len(body.Spans) != 1 ||
+		body.Spans[0].Name != "Alice Canonical" ||
+		body.Spans[0].Username != "alice" ||
+		body.Spans[0].MeetName != "Alice Meet" ||
+		!body.Spans[0].Open {
+		t.Fatalf("attendance API body = %#v", body)
+	}
+	if strings.Contains(api.Body.String(), participantID) ||
+		strings.Contains(api.Body.String(), "919999999999@s.whatsapp.net") {
+		t.Fatalf("attendance API exposed a private identifier: %s", api.Body.String())
+	}
+	if api.Header().Get("Content-Security-Policy") == "" ||
+		api.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("security headers = %#v", api.Header())
+	}
+
+	tooWide := url.Values{
+		"from": {fixedNow.AddDate(-2, 0, 0).Format(time.RFC3339)},
+		"to":   {fixedNow.Format(time.RFC3339)},
+	}
+	response := request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/api/spans?"+tooWide.Encode(),
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
+	)
+	assertError(t, response, http.StatusBadRequest, "invalid_range")
+
+	replacement := "0"
+	if strings.HasSuffix(cookie.Value, replacement) {
+		replacement = "1"
+	}
+	tampered := cookie.Value[:len(cookie.Value)-1] + replacement
+	response = request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/api/spans?"+query.Encode(),
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + tampered},
+	)
+	assertError(t, response, http.StatusUnauthorized, "unauthorized")
+
+	*current = fixedNow.Add(13 * time.Hour)
+	response = request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/api/spans?"+query.Encode(),
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
+	)
+	assertError(t, response, http.StatusUnauthorized, "unauthorized")
+}
+
+func newAttendanceFixture(
+	t *testing.T,
+) (*messageapi.Server, *time.Time, string) {
+	t.Helper()
+	_, database, err := appdb.SetupDB(
+		context.Background(),
+		filepath.Join(t.TempDir(), "attendance.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+
+	hash, err := bcrypt.GenerateFromPassword(
+		[]byte(attendancePassword),
+		bcrypt.MinCost,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{
+		APIAddr:                 "127.0.0.1:0",
+		APIToken:                apiToken,
+		APITargetGroup:          targetGroup,
+		AttendanceEnabled:       true,
+		AttendanceEmail:         "owner@example.com",
+		AttendancePasswordHash:  string(hash),
+		AttendanceSessionSecret: "01234567890123456789012345678901",
+	}
+	current := fixedNow
+	now := func() time.Time { return current }
+	var messageID int
+	jobs := outbound.NewStore(
+		database,
+		targetGroup,
+		outbound.WithClock(now),
+		outbound.WithMessageIDGenerator(func() (string, error) {
+			messageID++
+			return fmt.Sprintf("%020X", messageID), nil
+		}),
+	)
+	meet := meetmonitor.NewService(
+		meetmonitor.NewStore(database),
+		jobs,
+		"jpy-ymgz-tdo",
+		nil,
+		now,
+	)
+	participantID := "private-google-participant-id"
+	snapshot := meetmonitor.Snapshot{
+		ProtocolVersion:   1,
+		Meeting:           "jpy-ymgz-tdo",
+		SessionID:         "01234567-89ab-cdef-0123-456789abcdef",
+		Sequence:          1,
+		CapturedAt:        current,
+		ExtensionVersion:  "1.0.0",
+		ForwardingEnabled: true,
+		Participants: []meetmonitor.Participant{{
+			ID:   participantID,
+			Name: "Alice Meet",
+			Mic:  "muted",
+		}},
+	}
+	timestamp := current.UnixNano()
+	if _, err := database.ExecContext(context.Background(), `
+		INSERT INTO people (
+			username, canonical_name, whatsapp_jid, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?)
+	`, "alice", "Alice Canonical", "919999999999@s.whatsapp.net",
+		timestamp, timestamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(context.Background(), `
+		INSERT INTO meet_aliases (
+			person_id, alias, normalized_alias, created_at
+		) VALUES (1, ?, ?, ?)
+	`, "Alice Meet", "alice meet", timestamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := meet.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	return messageapi.New(
+		cfg,
+		jobs,
+		now,
+		messageapi.WithMeetService(meet),
+	), &current, participantID
+}
+
+func TestAttendanceJSONDoesNotGainUnexpectedPrivateFields(t *testing.T) {
+	server, _, _ := newAttendanceFixture(t)
+	login := request(
+		t,
+		server.Handler(),
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("email=owner%40example.com&password="+attendancePassword),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	cookie := login.Result().Cookies()[0]
+	query := url.Values{
+		"from": {fixedNow.Add(-time.Minute).Format(time.RFC3339)},
+		"to":   {fixedNow.Add(time.Hour).Format(time.RFC3339)},
+	}
+	response := request(
+		t,
+		server.Handler(),
+		http.MethodGet,
+		"/attendance/api/spans?"+query.Encode(),
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
+	)
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	spans := body["spans"].([]any)
+	item := spans[0].(map[string]any)
+	for _, forbidden := range []string{"participantId", "whatsappJid", "phone", "id"} {
+		if _, exists := item[forbidden]; exists {
+			t.Fatalf("attendance span contains private field %q: %#v", forbidden, item)
+		}
+	}
+}

@@ -173,6 +173,53 @@ func (s *Service) CallRoster(ctx context.Context) (CallRoster, error) {
 	}, nil
 }
 
+func (s *Service) Attendance(
+	ctx context.Context,
+	from time.Time,
+	to time.Time,
+) ([]AttendanceSpan, error) {
+	from = from.UTC()
+	to = to.UTC()
+	if from.IsZero() || to.IsZero() || !from.Before(to) ||
+		to.Sub(from) > 400*24*time.Hour {
+		return nil, ErrInvalidAttendanceRange
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	spans, err := s.store.ListAttendance(ctx, s.meeting, from, to)
+	if err != nil {
+		return nil, err
+	}
+	state, err := s.store.Load(ctx, s.meeting)
+	if errors.Is(err, ErrNotSeen) {
+		return spans, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isOnline(s.now().UTC(), state.LastHeartbeatAt) {
+		return spans, nil
+	}
+
+	heartbeat := state.LastHeartbeatAt.UTC()
+	result := make([]AttendanceSpan, 0, len(spans))
+	for _, span := range spans {
+		if span.LeftAt == nil {
+			leftAt := heartbeat
+			if leftAt.Before(span.JoinedAt) {
+				leftAt = span.JoinedAt
+			}
+			span.LeftAt = &leftAt
+			span.EndReason = "monitor_gap"
+		}
+		if span.JoinedAt.Before(to) && span.LeftAt != nil && span.LeftAt.After(from) {
+			result = append(result, span)
+		}
+	}
+	return result, nil
+}
+
 func (s *Service) accept(
 	ctx context.Context,
 	snapshot Snapshot,

@@ -67,6 +67,7 @@ chmod 700 \
     "$deploy_root/scripts/deploy/activate-headless-meet-termux.sh" \
     "$deploy_root/scripts/deploy/auto-deploy-termux.sh" \
     "$deploy_root/scripts/deploy/check-headless-meet-termux.sh" \
+    "$deploy_root/scripts/deploy/configure-attendance-tunnel-termux.sh" \
     "$deploy_root/scripts/deploy/headless-meet-browser.sh" \
     "$deploy_root/scripts/deploy/install-headless-meet-termux.sh" \
     "$deploy_root/scripts/deploy/run-headless-meet-termux.sh" \

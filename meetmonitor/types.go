@@ -9,11 +9,12 @@ import (
 )
 
 var (
-	ErrInvalidSnapshot  = errors.New("invalid Meet snapshot")
-	ErrSequenceConflict = errors.New("Meet snapshot sequence conflict")
-	ErrNotSeen          = errors.New("Meet monitor not seen")
-	ErrInvalidMessage   = errors.New("invalid Meet message")
-	ErrMessageQueueFull = errors.New("Meet message queue is full")
+	ErrInvalidSnapshot        = errors.New("invalid Meet snapshot")
+	ErrSequenceConflict       = errors.New("Meet snapshot sequence conflict")
+	ErrNotSeen                = errors.New("Meet monitor not seen")
+	ErrInvalidMessage         = errors.New("invalid Meet message")
+	ErrMessageQueueFull       = errors.New("Meet message queue is full")
+	ErrInvalidAttendanceRange = errors.New("invalid attendance range")
 )
 
 type Participant struct {
@@ -81,9 +82,21 @@ type CallRoster struct {
 	JoinedAt     map[string]time.Time
 }
 
+type AttendanceSpan struct {
+	ID            int64
+	ParticipantID string
+	MeetName      string
+	Name          string
+	Username      string
+	JoinedAt      time.Time
+	LeftAt        *time.Time
+	EndReason     string
+}
+
 type StateStore interface {
 	Load(context.Context, string) (PersistedState, error)
 	Save(context.Context, PersistedState) error
+	ListAttendance(context.Context, string, time.Time, time.Time) ([]AttendanceSpan, error)
 }
 
 type JobCreator interface {

@@ -184,6 +184,152 @@ func TestServiceTracksContinuousParticipantJoinTimes(t *testing.T) {
 	if got := roster.JoinedAt["b"]; !got.Equal(now.Add(30 * time.Second)) {
 		t.Fatalf("Bob joined at %v, want %v", got, now.Add(30*time.Second))
 	}
+
+	spans, err := env.service.Attendance(
+		context.Background(),
+		now.Add(-time.Second),
+		now.Add(2*time.Minute),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 3 {
+		t.Fatalf("attendance spans = %#v, want 3 entries", spans)
+	}
+	if spans[0].Name != "Alice" ||
+		!spans[0].JoinedAt.Equal(now) ||
+		spans[0].LeftAt == nil ||
+		!spans[0].LeftAt.Equal(now.Add(time.Minute)) ||
+		spans[0].EndReason != "left" {
+		t.Fatalf("first Alice span = %#v", spans[0])
+	}
+	if spans[1].Name != "Bob" ||
+		!spans[1].JoinedAt.Equal(now.Add(30*time.Second)) ||
+		spans[1].LeftAt != nil {
+		t.Fatalf("Bob span = %#v", spans[1])
+	}
+	if spans[2].Name != "Alice" ||
+		!spans[2].JoinedAt.Equal(now.Add(90*time.Second)) ||
+		spans[2].LeftAt != nil {
+		t.Fatalf("second Alice span = %#v", spans[2])
+	}
+}
+
+func TestServiceMarksUnknownTimeAcrossMonitorGap(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	env := newServiceEnvironment(t, now)
+	snapshot := validSnapshot(now)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(30 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(3 * time.Minute)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	spans, err := env.service.Attendance(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 2 {
+		t.Fatalf("attendance spans = %#v, want gap span and new open span", spans)
+	}
+	if spans[0].LeftAt == nil ||
+		!spans[0].LeftAt.Equal(now.Add(30*time.Second)) ||
+		spans[0].EndReason != "monitor_gap" {
+		t.Fatalf("gap span = %#v", spans[0])
+	}
+	if !spans[1].JoinedAt.Equal(env.now) || spans[1].LeftAt != nil {
+		t.Fatalf("post-gap span = %#v", spans[1])
+	}
+}
+
+func TestServiceDoesNotCountOfflineAbsenceAsKnownLeave(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	env := newServiceEnvironment(t, now)
+	snapshot := validSnapshot(now)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(2 * time.Minute)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants = nil
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	spans, err := env.service.Attendance(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 1 || spans[0].LeftAt == nil ||
+		!spans[0].LeftAt.Equal(now) ||
+		spans[0].EndReason != "monitor_gap" {
+		t.Fatalf("attendance spans = %#v, want monitor gap at last heartbeat", spans)
+	}
+}
+
+func TestAttendanceStopsOpenSpanAtLastHeartbeatWhenMonitorIsOffline(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	env := newServiceEnvironment(t, now)
+	snapshot := validSnapshot(now)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(30 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	env.now = now.Add(3 * time.Minute)
+
+	spans, err := env.service.Attendance(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 1 || spans[0].LeftAt == nil ||
+		!spans[0].LeftAt.Equal(now.Add(30*time.Second)) ||
+		spans[0].EndReason != "monitor_gap" {
+		t.Fatalf("offline attendance = %#v", spans)
+	}
+
+	spans, err = env.service.Attendance(
+		context.Background(),
+		now.Add(time.Minute),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 0 {
+		t.Fatalf("post-heartbeat attendance = %#v, want no false presence", spans)
+	}
 }
 
 func TestServiceFirstBaselineAndUnchangedHeartbeat(t *testing.T) {
