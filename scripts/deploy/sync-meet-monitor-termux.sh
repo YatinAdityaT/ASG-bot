@@ -90,22 +90,30 @@ sync_bundle() {
     cp -R "$deploy_root/meet-monitor/." "$stage/"
     cp "$selected_manifest" "$stage/manifest.json"
     rm -f "$stage/manifest.mobile.json"
-    if [[ "$generation_prefix" == "headless" ]]; then
-        python - "$stage/manifest.json" <<'PY'
+    python - "$stage/manifest.json" "$generation_prefix" <<'PY'
 import json
+import os
 import sys
 
 path = sys.argv[1]
 with open(path, encoding="utf-8") as manifest_file:
     manifest = json.load(manifest_file)
-scripts = manifest["content_scripts"][0]["js"]
-if "src/headless-autojoin.js" not in scripts:
-    scripts.append("src/headless-autojoin.js")
+if sys.argv[2] == "headless":
+    scripts = manifest["content_scripts"][0]["js"]
+    if "src/headless-autojoin.js" not in scripts:
+        scripts.append("src/headless-autojoin.js")
+version = manifest["version"].replace(".", "-")
+worker = manifest["background"]["service_worker"]
+versioned_worker = f"src/background-{version}.js"
+os.replace(
+    os.path.join(os.path.dirname(path), worker),
+    os.path.join(os.path.dirname(path), versioned_worker),
+)
+manifest["background"]["service_worker"] = versioned_worker
 with open(path, "w", encoding="utf-8") as manifest_file:
     json.dump(manifest, manifest_file, indent=2)
     manifest_file.write("\n")
 PY
-    fi
 
     if [[ "$api_enabled" == "true" && -n "$api_addr" && -n "$api_token" ]]; then
         base_url="${api_addr%/}"
