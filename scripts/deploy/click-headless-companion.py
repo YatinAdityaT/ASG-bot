@@ -188,7 +188,7 @@ def main():
           document.body.innerText || ''
         );
       const regularJoin = controls.find(item =>
-        /^(?:(?:join now|rejoin)(?: without microphone and camera)?|switch here)$/i.test(
+        /^(?:(?:join now|rejoin|switch here)(?: without microphone and camera)?)$/i.test(
           (item.getAttribute('aria-label') || item.innerText || '').trim()
         )
       );

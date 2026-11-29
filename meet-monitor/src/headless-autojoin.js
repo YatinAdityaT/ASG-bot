@@ -48,7 +48,7 @@
       return;
     }
     const joinButton = controls.find(control =>
-      /^(?:(?:join now|rejoin)(?: without microphone and camera)?|switch here)$/i.test(
+      /^(?:(?:join now|rejoin|switch here)(?: without microphone and camera)?)$/i.test(
         (control.getAttribute('aria-label') || control.innerText || '').trim()
       )
     );
