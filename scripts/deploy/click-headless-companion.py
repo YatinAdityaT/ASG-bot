@@ -168,6 +168,22 @@ def main():
       const controls = [...document.querySelectorAll(
         'button, [role="button"], [role="menuitem"]'
       )];
+      const pointOf = control => {
+        if (!control) return null;
+        control.removeAttribute('disabled');
+        control.disabled = false;
+        const bounds = control.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return null;
+        return {
+          x: bounds.x + bounds.width / 2,
+          y: bounds.y + bounds.height / 2
+        };
+      };
+      const inCall = controls.some(item =>
+        /leave call/i.test(
+          `${item.getAttribute('aria-label') || ''} ${item.innerText || ''}`
+        )
+      );
       const companion = controls.find(item =>
         /(?:use|start) companion mode/i.test(item.innerText || '')
       );
@@ -183,32 +199,37 @@ def main():
         return /^people$/i.test(label.trim()) &&
           item.getAttribute('aria-expanded') !== 'true';
       });
-      const control = companion || expand || people;
-      if (!control) return false;
-      control.removeAttribute('disabled');
-      control.disabled = false;
-      const bounds = control.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return false;
       return {
-        x: bounds.x + bounds.width / 2,
-        y: bounds.y + bounds.height / 2
+        inCall,
+        joinPoint: pointOf(companion || expand),
+        rosterPoint: pointOf(people)
       };
     })()"""
-    clicked = False
+    pages = []
     for target in targets:
         if (
             target.get("type") == "page"
             and target.get("url", "").startswith(meeting_url)
             and target.get("webSocketDebuggerUrl")
         ):
-            point = evaluate(target["webSocketDebuggerUrl"], expression)
-            if point:
-                click_at(
-                    target["webSocketDebuggerUrl"],
-                    point["x"],
-                    point["y"],
-                )
-                clicked = True
+            state = evaluate(target["webSocketDebuggerUrl"], expression)
+            if state:
+                pages.append((target["webSocketDebuggerUrl"], state))
+
+    clicked = False
+    joined_pages = [page for page in pages if page[1].get("inCall")]
+    if joined_pages:
+        websocket_url, state = joined_pages[0]
+        point = state.get("rosterPoint")
+    elif pages:
+        websocket_url, state = pages[0]
+        point = state.get("joinPoint")
+    else:
+        point = None
+
+    if point:
+        click_at(websocket_url, point["x"], point["y"])
+        clicked = True
     raise SystemExit(0 if clicked else 1)
 
 
