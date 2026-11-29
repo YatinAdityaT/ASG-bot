@@ -221,8 +221,8 @@ def main():
     if joined_pages:
         websocket_url, state = joined_pages[0]
         point = state.get("rosterPoint")
-    elif pages:
-        websocket_url, state = pages[0]
+    elif joinable_pages := [page for page in pages if page[1].get("joinPoint")]:
+        websocket_url, state = joinable_pages[0]
         point = state.get("joinPoint")
     else:
         point = None
