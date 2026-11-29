@@ -81,6 +81,12 @@ with open(path, encoding="utf-8") as preferences_file:
 preferences.setdefault("extensions", {}).setdefault("ui", {})[
     "developer_mode"
 ] = True
+profile = preferences.setdefault("profile", {})
+profile["exit_type"] = "Normal"
+profile["exited_cleanly"] = True
+session = preferences.setdefault("session", {})
+session["restore_on_startup"] = 5
+session["startup_urls"] = []
 temporary = path + ".next"
 with open(temporary, "w", encoding="utf-8") as preferences_file:
     json.dump(preferences, preferences_file, separators=(",", ":"))
@@ -106,6 +112,8 @@ chromium_flags=(
     "--no-sandbox"
     "--disable-dev-shm-usage"
     "--disable-crash-reporter"
+    "--disable-session-crashed-bubble"
+    "--hide-crash-restore-bubble"
     "--no-first-run"
     "--no-default-browser-check"
     "--mute-audio"

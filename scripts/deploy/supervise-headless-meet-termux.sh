@@ -147,6 +147,34 @@ PY
     return 0
 }
 
+prune_duplicate_meet_tabs() {
+    local tabs duplicate_id
+    tabs="$(curl --silent --show-error --fail --max-time 10 "$cdp_url" 2>/dev/null)" ||
+        return
+    while IFS= read -r duplicate_id; do
+        [[ -n "$duplicate_id" ]] || continue
+        curl --silent --show-error --fail --max-time 10 \
+            "http://127.0.0.1:9222/json/close/$duplicate_id" \
+            >/dev/null 2>&1 || true
+        log "Closed duplicate Meet tab $duplicate_id."
+    done < <(
+        python - "$meeting_code" "$tabs" <<'PY'
+import json
+import sys
+
+meeting_url = "https://meet.google.com/" + sys.argv[1]
+pages = [
+    target.get("id", "")
+    for target in json.loads(sys.argv[2])
+    if target.get("type") == "page"
+    and target.get("url", "").startswith(meeting_url)
+]
+for target_id in pages[1:]:
+    print(target_id)
+PY
+    )
+}
+
 nudge_companion_join() {
     python "$companion_clicker" \
         --cdp-url "http://127.0.0.1:9222" \
@@ -200,6 +228,7 @@ while true; do
             exit 0
         fi
         now="$(date +%s)"
+        prune_duplicate_meet_tabs
         nudge_companion_join
         if ((now - started_at < grace_seconds)); then
             continue
