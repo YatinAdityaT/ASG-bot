@@ -96,7 +96,8 @@ rm -f \
 # session creates duplicate Meet tabs that compete for extension ownership.
 rm -rf \
     "$profile_root/Default/Sessions" \
-    "$profile_root/Default/Code Cache"
+    "$profile_root/Default/Code Cache" \
+    "$profile_root/Default/Service Worker/ScriptCache"
 chromium_flags=(
     "--user-data-dir=$profile_root"
     "--load-extension=$extension_root"
