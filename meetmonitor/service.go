@@ -68,14 +68,21 @@ func (s *Service) Process(ctx context.Context, snapshot Snapshot) (Result, error
 
 	previous, err := s.store.Load(ctx, s.meeting)
 	if errors.Is(err, ErrNotSeen) {
-		return s.accept(ctx, normalized, snapshotHash, now, "baseline", nil)
+		joinedAt := participantJoinTimes(normalized.Participants, nil, false, now)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "baseline", nil)
 	}
 	if err != nil {
 		return Result{}, err
 	}
+	joinedAt := participantJoinTimes(
+		normalized.Participants,
+		previous.JoinedAt,
+		isOnline(now, previous.LastHeartbeatAt),
+		now,
+	)
 
 	if normalized.SessionID != previous.SessionID {
-		return s.accept(ctx, normalized, snapshotHash, now, "baseline", nil)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "baseline", nil)
 	}
 	if normalized.Sequence < previous.Sequence {
 		return s.result("stale", previous.Sequence, now, isOnline(now, previous.LastHeartbeatAt), 0), nil
@@ -85,24 +92,24 @@ func (s *Service) Process(ctx context.Context, snapshot Snapshot) (Result, error
 			return Result{}, ErrSequenceConflict
 		}
 		if !isOnline(now, previous.LastHeartbeatAt) {
-			return s.accept(ctx, normalized, snapshotHash, now, "baseline", nil)
+			return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "baseline", nil)
 		}
-		return s.accept(ctx, normalized, snapshotHash, now, "replay", nil)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "replay", nil)
 	}
 
 	if !isOnline(now, previous.LastHeartbeatAt) ||
 		(!previous.ForwardingEnabled && normalized.ForwardingEnabled) {
-		return s.accept(ctx, normalized, snapshotHash, now, "baseline", nil)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "baseline", nil)
 	}
 	if !normalized.ForwardingEnabled {
-		return s.accept(ctx, normalized, snapshotHash, now, "no_change", nil)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "no_change", nil)
 	}
 
 	changes := diffParticipants(previous.Participants, normalized.Participants)
 	if len(changes) == 0 {
-		return s.accept(ctx, normalized, snapshotHash, now, "no_change", nil)
+		return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "no_change", nil)
 	}
-	return s.accept(ctx, normalized, snapshotHash, now, "changed", changes)
+	return s.accept(ctx, normalized, snapshotHash, now, joinedAt, "changed", changes)
 }
 
 func (s *Service) Status(ctx context.Context) (Status, error) {
@@ -162,6 +169,7 @@ func (s *Service) CallRoster(ctx context.Context) (CallRoster, error) {
 	return CallRoster{
 		MonitorState: monitorState,
 		Participants: append([]Participant(nil), state.Participants...),
+		JoinedAt:     copyJoinTimes(state.JoinedAt),
 	}, nil
 }
 
@@ -170,6 +178,7 @@ func (s *Service) accept(
 	snapshot Snapshot,
 	snapshotHash string,
 	now time.Time,
+	joinedAt map[string]time.Time,
 	status string,
 	changes []participantChange,
 ) (Result, error) {
@@ -200,6 +209,7 @@ func (s *Service) accept(
 		SessionID:         snapshot.SessionID,
 		Sequence:          snapshot.Sequence,
 		Participants:      snapshot.Participants,
+		JoinedAt:          joinedAt,
 		SnapshotHash:      snapshotHash,
 		ExtensionVersion:  snapshot.ExtensionVersion,
 		ForwardingEnabled: snapshot.ForwardingEnabled,
@@ -298,6 +308,32 @@ func sanitizeMeetName(value string) string {
 
 func isOnline(now, heartbeat time.Time) bool {
 	return !now.After(heartbeat.Add(monitorOfflineAfter))
+}
+
+func participantJoinTimes(
+	participants []Participant,
+	previous map[string]time.Time,
+	preserve bool,
+	now time.Time,
+) map[string]time.Time {
+	result := make(map[string]time.Time, len(participants))
+	now = now.UTC()
+	for _, participant := range participants {
+		joinedAt, exists := previous[participant.ID]
+		if !preserve || !exists || joinedAt.IsZero() || joinedAt.After(now) {
+			joinedAt = now
+		}
+		result[participant.ID] = joinedAt.UTC()
+	}
+	return result
+}
+
+func copyJoinTimes(source map[string]time.Time) map[string]time.Time {
+	result := make(map[string]time.Time, len(source))
+	for participantID, joinedAt := range source {
+		result[participantID] = joinedAt
+	}
+	return result
 }
 
 type participantChange struct {

@@ -103,6 +103,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"session_id",
 		"sequence",
 		"snapshot_json",
+		"joined_at_json",
 		"snapshot_hash",
 		"extension_version",
 		"forwarding_enabled",

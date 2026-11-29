@@ -50,6 +50,7 @@ type PersistedState struct {
 	SessionID         string
 	Sequence          int64
 	Participants      []Participant
+	JoinedAt          map[string]time.Time
 	SnapshotHash      string
 	ExtensionVersion  string
 	ForwardingEnabled bool
@@ -77,6 +78,7 @@ type Message struct {
 type CallRoster struct {
 	MonitorState string
 	Participants []Participant
+	JoinedAt     map[string]time.Time
 }
 
 type StateStore interface {

@@ -401,8 +401,9 @@ func (cm *CommandManager) handleCall(ctx context.Context, client utils.MessageSe
 	}
 
 	type mediaState struct {
-		cam     bool
-		unmuted bool
+		cam      bool
+		unmuted  bool
+		joinedAt time.Time
 	}
 	unique := make(map[string]mediaState, len(roster.Participants))
 	for _, participant := range roster.Participants {
@@ -414,6 +415,11 @@ func (cm *CommandManager) handleCall(ctx context.Context, client utils.MessageSe
 			current := unique[name]
 			current.cam = current.cam || participant.Cam
 			current.unmuted = current.unmuted || participant.Mic == "unmuted"
+			joinedAt := roster.JoinedAt[participant.ID]
+			if !joinedAt.IsZero() &&
+				(current.joinedAt.IsZero() || joinedAt.Before(current.joinedAt)) {
+				current.joinedAt = joinedAt
+			}
 			unique[name] = current
 		}
 	}
@@ -431,18 +437,51 @@ func (cm *CommandManager) handleCall(ctx context.Context, client utils.MessageSe
 	for _, name := range names {
 		media := unique[name]
 		fmt.Fprintf(&reply, "\n• %s", name)
-		var exceptions []string
+		details := make([]string, 0, 3)
+		if media.joinedAt.IsZero() {
+			details = append(details, "time unknown")
+		} else {
+			details = append(
+				details,
+				formatCallDuration(cm.now().UTC().Sub(media.joinedAt))+" in call",
+			)
+		}
 		if !media.cam {
-			exceptions = append(exceptions, "cam off")
+			details = append(details, "cam off")
 		}
 		if media.unmuted {
-			exceptions = append(exceptions, "mic on")
+			details = append(details, "mic on")
 		}
-		if len(exceptions) > 0 {
-			fmt.Fprintf(&reply, " — %s", strings.Join(exceptions, " · "))
-		}
+		fmt.Fprintf(&reply, " — %s", strings.Join(details, " · "))
 	}
 	return utils.ReplyToMessage(ctx, client, info.Chat, reply.String(), info.ID, info.Sender)
+}
+
+func formatCallDuration(duration time.Duration) string {
+	if duration < 0 {
+		duration = 0
+	}
+	totalMinutes := int(duration / time.Minute)
+	if totalMinutes < 1 {
+		return fmt.Sprintf("%ds", int(duration/time.Second))
+	}
+	if totalMinutes < 60 {
+		return fmt.Sprintf("%dm", totalMinutes)
+	}
+	totalHours := totalMinutes / 60
+	minutes := totalMinutes % 60
+	if totalHours < 24 {
+		if minutes == 0 {
+			return fmt.Sprintf("%dh", totalHours)
+		}
+		return fmt.Sprintf("%dh %dm", totalHours, minutes)
+	}
+	days := totalHours / 24
+	hours := totalHours % 24
+	if hours == 0 {
+		return fmt.Sprintf("%dd", days)
+	}
+	return fmt.Sprintf("%dd %dh", days, hours)
 }
 
 type groupInfoProvider interface {

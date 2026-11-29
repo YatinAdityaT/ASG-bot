@@ -66,6 +66,7 @@ var createMeetMonitorStateTable = `
 		session_id TEXT NOT NULL,
 		sequence INTEGER NOT NULL,
 		snapshot_json TEXT NOT NULL,
+		joined_at_json TEXT NOT NULL DEFAULT '{}',
 		snapshot_hash TEXT NOT NULL,
 		extension_version TEXT NOT NULL,
 		forwarding_enabled INTEGER NOT NULL CHECK (forwarding_enabled IN (0, 1)),
@@ -175,6 +176,16 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create meet monitor state schema: %w", err)
+	}
+	if err := addColumnIfMissing(
+		ctx,
+		database,
+		"meet_monitor_state",
+		"joined_at_json",
+		"TEXT NOT NULL DEFAULT '{}'",
+	); err != nil {
+		database.Close()
+		return nil, nil, err
 	}
 
 	_, err = database.ExecContext(ctx, createIdentityTables)

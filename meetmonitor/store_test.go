@@ -32,6 +32,10 @@ func TestStoreRoundTrip(t *testing.T) {
 			{ID: "a", Name: "Alice", Cam: true, Mic: "unmuted", Host: true},
 			{ID: "b", Name: "Bob", Mic: "muted", Self: true},
 		},
+		JoinedAt: map[string]time.Time{
+			"a": time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC),
+			"b": time.Date(2026, 11, 3, 9, 30, 0, 0, time.UTC),
+		},
 		SnapshotHash:      "abc123",
 		ExtensionVersion:  "2.4.0",
 		ForwardingEnabled: true,

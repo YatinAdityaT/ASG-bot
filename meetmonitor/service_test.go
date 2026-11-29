@@ -135,6 +135,57 @@ func TestServiceCallRosterReturnsCurrentMonitorStateAndParticipants(t *testing.T
 	}
 }
 
+func TestServiceTracksContinuousParticipantJoinTimes(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	env := newServiceEnvironment(t, now)
+	snapshot := validSnapshot(now)
+	snapshot.Participants = []meetmonitor.Participant{participant("a", "Alice")}
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(30 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants = append(
+		snapshot.Participants,
+		participant("b", "Bob"),
+	)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(60 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants = snapshot.Participants[1:]
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(90 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants = append(
+		[]meetmonitor.Participant{participant("a", "Alice")},
+		snapshot.Participants...,
+	)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	roster, err := env.service.CallRoster(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := roster.JoinedAt["a"]; !got.Equal(env.now) {
+		t.Fatalf("Alice joined at %v, want %v", got, env.now)
+	}
+	if got := roster.JoinedAt["b"]; !got.Equal(now.Add(30 * time.Second)) {
+		t.Fatalf("Bob joined at %v, want %v", got, now.Add(30*time.Second))
+	}
+}
+
 func TestServiceFirstBaselineAndUnchangedHeartbeat(t *testing.T) {
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	env := newServiceEnvironment(t, now)

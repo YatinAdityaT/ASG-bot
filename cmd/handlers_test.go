@@ -1258,6 +1258,7 @@ func TestMeetCommandAllowsRegularUsersAndHasNoCmessageAlias(t *testing.T) {
 
 func TestCallCommandListsCurrentParticipantsAlphabetically(t *testing.T) {
 	sender := &fakeSender{}
+	now := time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC)
 	manager := NewCommandManager(
 		sender,
 		nil,
@@ -1271,7 +1272,14 @@ func TestCallCommandListsCurrentParticipantsAlphabetically(t *testing.T) {
 				{ID: "4", Name: "Alex", Cam: true, Mic: "muted"},
 				{ID: "5", Name: "Disha", Cam: false, Mic: "muted"},
 			},
+			JoinedAt: map[string]time.Time{
+				"2": now.Add(-30 * time.Minute),
+				"3": now.Add(-20 * time.Minute),
+				"4": now.Add(-time.Hour),
+				"5": now.Add(-14*time.Minute - 30*time.Second),
+			},
 		}}),
+		WithClock(func() time.Time { return now }),
 	)
 
 	if err := manager.RouteMessage(nil, context.Background(), messageEvent("/incall")); err != nil {
@@ -1279,9 +1287,9 @@ func TestCallCommandListsCurrentParticipantsAlphabetically(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"In the call (3) (cam on, mic off):",
-		"• Alex",
-		"• Disha — cam off",
-		"• Yatin T — mic on",
+		"• Alex — 1h in call",
+		"• Disha — 14m in call · cam off",
+		"• Yatin T — 30m in call · mic on",
 	}, "\n")
 	if got := sentText(t, sender); got != want {
 		t.Fatalf("reply = %q, want %q", got, want)
