@@ -286,7 +286,7 @@ func TestServiceTracksCameraAndMicrophoneStateDurations(t *testing.T) {
 	assertMediaSpan(4, "camera", "off", now.Add(90*time.Second), env.now)
 }
 
-func TestServiceMarksUnknownTimeAcrossMonitorGap(t *testing.T) {
+func TestServiceStitchesAttendanceWhenParticipantSurvivesMonitorGap(t *testing.T) {
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	env := newServiceEnvironment(t, now)
 	snapshot := validSnapshot(now)
@@ -316,16 +316,22 @@ func TestServiceMarksUnknownTimeAcrossMonitorGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(spans) != 2 {
-		t.Fatalf("attendance spans = %#v, want gap span and new open span", spans)
+	if len(spans) != 1 ||
+		!spans[0].JoinedAt.Equal(now) ||
+		spans[0].LeftAt != nil ||
+		spans[0].EndReason != "" {
+		t.Fatalf("attendance spans = %#v, want one stitched open span", spans)
 	}
-	if spans[0].LeftAt == nil ||
-		!spans[0].LeftAt.Equal(now.Add(30*time.Second)) ||
-		spans[0].EndReason != "monitor_gap" {
-		t.Fatalf("gap span = %#v", spans[0])
+	media, err := env.service.AttendanceMedia(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !spans[1].JoinedAt.Equal(env.now) || spans[1].LeftAt != nil {
-		t.Fatalf("post-gap span = %#v", spans[1])
+	if len(media) != 2 || media[0].EndedAt != nil || media[1].EndedAt != nil {
+		t.Fatalf("media spans = %#v, want original states kept open", media)
 	}
 }
 

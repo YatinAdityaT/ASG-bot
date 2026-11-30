@@ -201,7 +201,8 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 			"<title>ADHD Support Group Accountability call attendance</title>",
 		) ||
 		!strings.Contains(page.Body.String(), `class="brand-mark" aria-hidden="true">🧠</div>`) ||
-		!strings.Contains(page.Body.String(), "Dashed end: monitor stopped") {
+		!strings.Contains(page.Body.String(), "Camera on · muted") ||
+		strings.Contains(page.Body.String(), "Dashed end: monitor stopped") {
 		t.Fatalf("themed attendance page = %d %q", page.Code, page.Body.String())
 	}
 

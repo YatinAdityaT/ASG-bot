@@ -107,10 +107,6 @@
     return end > start ? { start, end } : null;
   };
 
-  const filteredMedia = () => state.person
-    ? state.media.filter(span => span.name === state.person)
-    : state.media;
-
   const durationFor = (spans, from, to) => spans.reduce((total, span) => {
     const overlap = clipped(span, from, to);
     return total + (overlap ? overlap.end - overlap.start : 0);
@@ -122,6 +118,50 @@
       const overlap = clippedMedia(span, from, to);
       return total + (overlap ? overlap.end - overlap.start : 0);
     }, 0);
+
+  const combinedState = (camera, microphone) => {
+    if (camera === 'on' && microphone === 'muted') return 'camera-on-mic-muted';
+    if (camera === 'on' && microphone === 'unmuted') return 'camera-on-mic-on';
+    if (camera === 'off' && microphone === 'muted') return 'camera-off-mic-muted';
+    if (camera === 'off' && microphone === 'unmuted') return 'camera-off-mic-on';
+    return 'state-unknown';
+  };
+
+  const timelineSegments = (attendance, media, from, to) => {
+    const segments = [];
+    for (const span of attendance) {
+      const call = clipped(span, from, to);
+      if (!call) continue;
+      const relevant = media
+        .map(item => ({ item, overlap: clippedMedia(item, from, to) }))
+        .filter(({ overlap }) => overlap && overlap.start < call.end && overlap.end > call.start);
+      const boundaries = new Set([call.start.getTime(), call.end.getTime()]);
+      for (const { overlap } of relevant) {
+        boundaries.add(Math.max(call.start, overlap.start));
+        boundaries.add(Math.min(call.end, overlap.end));
+      }
+      const ordered = [...boundaries].sort((left, right) => left - right);
+      for (let index = 0; index < ordered.length - 1; index++) {
+        const start = new Date(ordered[index]);
+        const end = new Date(ordered[index + 1]);
+        if (end <= start) continue;
+        const midpoint = new Date((start.getTime() + end.getTime()) / 2);
+        const stateAt = kind => relevant.find(({ item, overlap }) =>
+          item.kind === kind && overlap.start <= midpoint && midpoint < overlap.end
+        )?.item.state || 'unknown';
+        const camera = stateAt('camera');
+        const microphone = stateAt('microphone');
+        segments.push({
+          start,
+          end,
+          camera,
+          microphone,
+          stateClass: combinedState(camera, microphone)
+        });
+      }
+    }
+    return segments;
+  };
 
   const groupByName = spans => {
     const groups = new Map();
@@ -164,30 +204,13 @@
 
   const renderSummary = range => {
     const spans = filteredSpans();
-    const media = filteredMedia();
     const people = new Set(spans.map(span => span.name));
-    const total = durationFor(spans, range.from, range.to);
-    const cameraOn = mediaDurationFor(media, 'camera', 'on', range.from, range.to);
-    const micUnmuted = mediaDurationFor(media, 'microphone', 'unmuted', range.from, range.to);
-    const days = activeDayKeys(spans, range.from, range.to).size;
-    let longest = 0;
-    for (const span of spans) {
-      const overlap = clipped(span, range.from, range.to);
-      if (overlap) longest = Math.max(longest, overlap.end - overlap.start);
-    }
-    const cards = [
-      [people.size, 'People'],
-      [formatDuration(total), 'In call'],
-      [formatDuration(cameraOn), 'Camera on'],
-      [formatDuration(micUnmuted), 'Mic unmuted'],
-      [days, 'Active days'],
-      [formatDuration(longest), 'Longest span']
-    ];
-    summary.replaceChildren(...cards.map(([value, cardLabel]) => {
-      const card = element('article', 'summary-card');
-      card.append(element('div', 'value', String(value)), element('div', 'label', cardLabel));
-      return card;
-    }));
+    const card = element('article', 'summary-card');
+    card.append(
+      element('div', 'value', String(people.size)),
+      element('div', 'label', 'People seen')
+    );
+    summary.replaceChildren(card);
   };
 
   const emptyState = () => {
@@ -204,9 +227,7 @@
     for (let hour = 0; hour < 24; hour += 3) {
       hours.append(element('span', '', hourLabel(hour)));
     }
-    const timelineHours = element('div', 'timeline-hours');
-    timelineHours.append(element('span', 'track-label', ''), hours);
-    head.append(timelineHours);
+    head.append(hours);
     fragment.append(head);
 
     for (const [name, spans] of groups) {
@@ -231,39 +252,19 @@
         element('span', 'person-media-total', micText)
       );
 
-      const lanes = element('div', 'timeline-lanes');
-      const attendanceLane = element('div', 'timeline-lane');
-      const attendanceTrack = element('div', 'timeline-track');
-      attendanceLane.append(element('span', 'track-label', 'Call'), attendanceTrack);
-      for (const span of spans) {
-        const overlap = clipped(span, range.from, range.to);
-        if (!overlap) continue;
-        const bar = element('div', `span-bar${span.endReason === 'monitor_gap' ? ' gap' : ''}`);
-        bar.style.left = `${((overlap.start - range.from) / DAY) * 100}%`;
-        bar.style.width = `${((overlap.end - overlap.start) / DAY) * 100}%`;
-        bar.title = `${timeLabel.format(overlap.start)}–${timeLabel.format(overlap.end)} (${formatDuration(overlap.end - overlap.start)})`;
-        attendanceTrack.append(bar);
+      const track = element('div', 'timeline-track');
+      for (const segment of timelineSegments(spans, personMedia, range.from, range.to)) {
+        const bar = element('div', `state-segment ${segment.stateClass}`);
+        bar.style.left = `${((segment.start - range.from) / DAY) * 100}%`;
+        bar.style.width = `${((segment.end - segment.start) / DAY) * 100}%`;
+        const cameraLabel = segment.camera === 'unknown' ? 'camera unknown' : `camera ${segment.camera}`;
+        const microphoneLabel = segment.microphone === 'unknown'
+          ? 'mic unknown'
+          : segment.microphone === 'unmuted' ? 'mic on' : 'muted';
+        bar.title = `${timeLabel.format(segment.start)}–${timeLabel.format(segment.end)} · ${cameraLabel} · ${microphoneLabel}`;
+        track.append(bar);
       }
-      lanes.append(attendanceLane);
-
-      for (const [kind, laneLabel] of [['camera', 'Cam'], ['microphone', 'Mic']]) {
-        const lane = element('div', 'timeline-lane');
-        const track = element('div', 'timeline-track media-track');
-        lane.append(element('span', 'track-label', laneLabel), track);
-        for (const span of personMedia.filter(item => item.kind === kind)) {
-          const overlap = clippedMedia(span, range.from, range.to);
-          if (!overlap) continue;
-          const stateClass = `${kind}-${span.state}`;
-          const gapClass = span.endReason === 'monitor_gap' ? ' gap' : '';
-          const bar = element('div', `media-bar ${stateClass}${gapClass}`);
-          bar.style.left = `${((overlap.start - range.from) / DAY) * 100}%`;
-          bar.style.width = `${((overlap.end - overlap.start) / DAY) * 100}%`;
-          bar.title = `${laneLabel} ${span.state}: ${timeLabel.format(overlap.start)}–${timeLabel.format(overlap.end)} (${formatDuration(overlap.end - overlap.start)})`;
-          track.append(bar);
-        }
-        lanes.append(lane);
-      }
-      row.append(identity, lanes);
+      row.append(identity, track);
       fragment.append(row);
     }
     calendar.replaceChildren(fragment);
