@@ -78,6 +78,12 @@
   const monthLabel = dateFormat({ month: 'long', year: 'numeric' });
   const monthOnly = dateFormat({ month: 'long' });
   const timeLabel = dateFormat({ hour: 'numeric', minute: '2-digit', hour12: true });
+  const updatedTimeLabel = dateFormat({
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
   const hourLabel = hour => {
     const normalized = hour % 12 || 12;
     return `${normalized} ${hour < 12 ? 'AM' : 'PM'}`;
@@ -91,14 +97,14 @@
     return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
   };
 
-  const renderHeartbeat = (node, label, heartbeatAt) => {
+  const renderHeartbeat = (node, label, heartbeatAt, freshFor) => {
     const timestamp = heartbeatAt ? new Date(heartbeatAt) : null;
     const age = timestamp && Number.isFinite(timestamp.getTime())
       ? Math.max(0, state.generatedAt - timestamp)
       : Number.POSITIVE_INFINITY;
     const heartbeatState = !timestamp
       ? 'unknown'
-      : age <= 15_000 ? 'healthy' : 'stale';
+      : age <= freshFor ? 'healthy' : 'stale';
     node.className = `heartbeat-light ${heartbeatState}`;
     node.querySelector('span').textContent = label;
     node.title = timestamp
@@ -107,8 +113,13 @@
   };
 
   const renderHeartbeats = () => {
-    renderHeartbeat(botHeartbeat, 'Bot', state.botHeartbeatAt);
-    renderHeartbeat(monitorHeartbeat, 'Meet monitor', state.monitorHeartbeatAt);
+    renderHeartbeat(botHeartbeat, 'Bot', state.botHeartbeatAt, 15_000);
+    renderHeartbeat(
+      monitorHeartbeat,
+      'Meet monitor',
+      state.monitorHeartbeatAt,
+      45_000
+    );
   };
 
   const spanEnd = span => span.leftAt ? new Date(span.leftAt) : state.generatedAt;
@@ -414,7 +425,7 @@
       state.botHeartbeatAt = data.botHeartbeatAt;
       state.monitorHeartbeatAt = data.monitorHeartbeatAt;
       updatePersonFilter();
-      status.textContent = `Updated ${timeLabel.format(state.generatedAt)}`;
+      status.textContent = `Updated ${updatedTimeLabel.format(state.generatedAt)}`;
       renderHeartbeats();
       render();
     } catch (error) {

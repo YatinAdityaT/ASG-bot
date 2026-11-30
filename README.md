@@ -354,7 +354,9 @@ older snapshots did not retain state transitions.
 
 The dashboard refreshes every five seconds, in step with the bot and Meet
 monitor heartbeats. Green Bot and Meet monitor lights mean their latest
-heartbeat is at most 15 seconds old; a red light means it is stale.
+heartbeat is fresh; the bot allows 15 seconds and the Meet monitor allows
+45 seconds because Chromium may throttle its timer while the screen is off.
+A red light means the corresponding heartbeat exceeded that window.
 
 Every mapped member can sign in with their WhatsApp number and receives a
 six-digit code from the bot in a private chat. Codes expire after 10 minutes,
