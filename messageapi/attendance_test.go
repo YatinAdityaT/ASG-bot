@@ -99,8 +99,17 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		response.Header().Get("Content-Type") != "text/javascript; charset=utf-8" ||
 		!strings.Contains(response.Body.String(), "prefers-color-scheme") ||
 		!strings.Contains(response.Body.String(), "🧠") ||
-		!strings.Contains(response.Body.String(), "data-theme-favicon") {
+		!strings.Contains(response.Body.String(), "data-theme-favicon") ||
+		strings.Contains(response.Body.String(), "<rect") {
 		t.Fatalf("theme script response = %d %#v", response.Code, response.Header())
+	}
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/login", nil, nil)
+	if response.Code != http.StatusOK ||
+		!strings.Contains(
+			response.Body.String(),
+			"<title>ADHD Support Group Accountability call attendance</title>",
+		) {
+		t.Fatalf("attendance login title response = %d", response.Code)
 	}
 	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/app.js", nil, nil)
 	if response.Code != http.StatusOK ||
@@ -185,7 +194,12 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 	)
 	if page.Code != http.StatusOK ||
 		!strings.Contains(page.Body.String(), "data-theme-select") ||
-		!strings.Contains(page.Body.String(), "/attendance/assets/theme.js") {
+		!strings.Contains(page.Body.String(), "/attendance/assets/theme.js") ||
+		!strings.Contains(
+			page.Body.String(),
+			"<title>ADHD Support Group Accountability call attendance</title>",
+		) ||
+		!strings.Contains(page.Body.String(), "Dashed end: monitor stopped") {
 		t.Fatalf("themed attendance page = %d %q", page.Code, page.Body.String())
 	}
 
@@ -211,6 +225,12 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 			MeetName string `json:"meetName"`
 			Open     bool   `json:"open"`
 		} `json:"spans"`
+		Media []struct {
+			Name  string `json:"name"`
+			Kind  string `json:"kind"`
+			State string `json:"state"`
+			Open  bool   `json:"open"`
+		} `json:"media"`
 	}
 	decodeResponse(t, api, &body)
 	if len(body.Spans) != 1 ||
@@ -219,6 +239,16 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		body.Spans[0].MeetName != "Alice Meet" ||
 		!body.Spans[0].Open {
 		t.Fatalf("attendance API body = %#v", body)
+	}
+	if len(body.Media) != 2 ||
+		body.Media[0].Name != "Alice Canonical" ||
+		body.Media[0].Kind != "camera" ||
+		body.Media[0].State != "off" ||
+		!body.Media[0].Open ||
+		body.Media[1].Kind != "microphone" ||
+		body.Media[1].State != "muted" ||
+		!body.Media[1].Open {
+		t.Fatalf("attendance media API body = %#v", body.Media)
 	}
 	if strings.Contains(api.Body.String(), participantID) ||
 		strings.Contains(api.Body.String(), "919999999999@s.whatsapp.net") {
@@ -509,11 +539,25 @@ func TestAttendanceJSONDoesNotGainUnexpectedPrivateFields(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	spans := body["spans"].([]any)
-	item := spans[0].(map[string]any)
-	for _, forbidden := range []string{"participantId", "whatsappJid", "phone", "id"} {
-		if _, exists := item[forbidden]; exists {
-			t.Fatalf("attendance span contains private field %q: %#v", forbidden, item)
+	for _, collection := range []string{"spans", "media"} {
+		items := body[collection].([]any)
+		for _, rawItem := range items {
+			item := rawItem.(map[string]any)
+			for _, forbidden := range []string{
+				"participantId",
+				"whatsappJid",
+				"phone",
+				"id",
+			} {
+				if _, exists := item[forbidden]; exists {
+					t.Fatalf(
+						"attendance %s contains private field %q: %#v",
+						collection,
+						forbidden,
+						item,
+					)
+				}
+			}
 		}
 	}
 }

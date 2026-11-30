@@ -112,6 +112,9 @@ func (s *Store) Save(ctx context.Context, state PersistedState) error {
 	if err := syncAttendanceSpans(ctx, tx, state, previousHeartbeat); err != nil {
 		return err
 	}
+	if err := syncAttendanceMediaSpans(ctx, tx, state, previousHeartbeat); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit Meet monitor state: %w", err)
 	}
@@ -245,6 +248,199 @@ func normalizedMeetName(name string) string {
 	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }
 
+func syncAttendanceMediaSpans(
+	ctx context.Context,
+	tx *sql.Tx,
+	state PersistedState,
+	previousHeartbeat sql.NullInt64,
+) error {
+	current := make(map[string]Participant, len(state.Participants))
+	for _, participant := range state.Participants {
+		if !suppressParticipantEvents(participant) {
+			current[participant.ID] = participant
+		}
+	}
+
+	type currentAttendanceSpan struct {
+		id        int64
+		joinedAt  time.Time
+		createdAt time.Time
+	}
+	attendanceRows, err := tx.QueryContext(ctx, `
+		SELECT id, participant_id, joined_at, created_at
+		FROM attendance_spans
+		WHERE meeting_code = ? AND left_at IS NULL
+	`, state.Meeting)
+	if err != nil {
+		return fmt.Errorf("list attendance spans for media: %w", err)
+	}
+	attendance := make(map[string]currentAttendanceSpan)
+	for attendanceRows.Next() {
+		var id, joinedAt, createdAt int64
+		var participantID string
+		if err := attendanceRows.Scan(
+			&id,
+			&participantID,
+			&joinedAt,
+			&createdAt,
+		); err != nil {
+			attendanceRows.Close()
+			return fmt.Errorf("scan attendance span for media: %w", err)
+		}
+		attendance[participantID] = currentAttendanceSpan{
+			id:        id,
+			joinedAt:  time.Unix(0, joinedAt).UTC(),
+			createdAt: time.Unix(0, createdAt).UTC(),
+		}
+	}
+	if err := attendanceRows.Close(); err != nil {
+		return fmt.Errorf("close attendance media source rows: %w", err)
+	}
+	if err := attendanceRows.Err(); err != nil {
+		return fmt.Errorf("iterate attendance media source rows: %w", err)
+	}
+
+	type openMediaSpan struct {
+		id               int64
+		attendanceSpanID int64
+		participantID    string
+		kind             string
+		state            string
+		startedAt        time.Time
+	}
+	mediaRows, err := tx.QueryContext(ctx, `
+		SELECT id, attendance_span_id, participant_id, kind, state, started_at
+		FROM attendance_media_spans
+		WHERE meeting_code = ? AND ended_at IS NULL
+	`, state.Meeting)
+	if err != nil {
+		return fmt.Errorf("list open attendance media spans: %w", err)
+	}
+	open := make(map[string]openMediaSpan)
+	for mediaRows.Next() {
+		var span openMediaSpan
+		var startedAt int64
+		if err := mediaRows.Scan(
+			&span.id,
+			&span.attendanceSpanID,
+			&span.participantID,
+			&span.kind,
+			&span.state,
+			&startedAt,
+		); err != nil {
+			mediaRows.Close()
+			return fmt.Errorf("scan open attendance media span: %w", err)
+		}
+		span.startedAt = time.Unix(0, startedAt).UTC()
+		open[span.participantID+"\x00"+span.kind] = span
+	}
+	if err := mediaRows.Close(); err != nil {
+		return fmt.Errorf("close attendance media rows: %w", err)
+	}
+	if err := mediaRows.Err(); err != nil {
+		return fmt.Errorf("iterate attendance media rows: %w", err)
+	}
+
+	updatedAt := state.UpdatedAt.UTC()
+	offlineGap := previousHeartbeat.Valid &&
+		updatedAt.After(time.Unix(0, previousHeartbeat.Int64).UTC().Add(monitorOfflineAfter))
+	for key, span := range open {
+		participant, present := current[span.participantID]
+		currentAttendance, attending := attendance[span.participantID]
+		desiredState := participantMediaState(participant, span.kind)
+		switch {
+		case !present || !attending ||
+			currentAttendance.id != span.attendanceSpanID:
+			closeAt := updatedAt
+			reason := "left"
+			if offlineGap || (attending &&
+				currentAttendance.id != span.attendanceSpanID) {
+				reason = "monitor_gap"
+				if previousHeartbeat.Valid {
+					closeAt = time.Unix(0, previousHeartbeat.Int64).UTC()
+				}
+			}
+			if closeAt.Before(span.startedAt) {
+				closeAt = span.startedAt
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE attendance_media_spans
+				SET ended_at = ?, end_reason = ?, updated_at = ?
+				WHERE id = ?
+			`, closeAt.UnixNano(), reason, updatedAt.UnixNano(),
+				span.id); err != nil {
+				return fmt.Errorf("close attendance media span: %w", err)
+			}
+			delete(open, key)
+		case desiredState != span.state:
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE attendance_media_spans
+				SET ended_at = ?, end_reason = 'changed', updated_at = ?
+				WHERE id = ?
+			`, updatedAt.UnixNano(), updatedAt.UnixNano(), span.id); err != nil {
+				return fmt.Errorf("change attendance media span: %w", err)
+			}
+			delete(open, key)
+		default:
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE attendance_media_spans
+				SET meet_name = ?, normalized_name = ?, updated_at = ?
+				WHERE id = ?
+			`, participant.Name, normalizedMeetName(participant.Name),
+				updatedAt.UnixNano(), span.id); err != nil {
+				return fmt.Errorf("update attendance media participant: %w", err)
+			}
+		}
+	}
+
+	for participantID, participant := range current {
+		attendanceSpan, attending := attendance[participantID]
+		if !attending {
+			continue
+		}
+		for _, kind := range []string{"camera", "microphone"} {
+			key := participantID + "\x00" + kind
+			if _, exists := open[key]; exists {
+				continue
+			}
+			startedAt := updatedAt
+			if attendanceSpan.createdAt.Equal(updatedAt) {
+				startedAt = attendanceSpan.joinedAt
+			}
+			if startedAt.After(updatedAt) {
+				startedAt = updatedAt
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT OR IGNORE INTO attendance_media_spans (
+					attendance_span_id, meeting_code, participant_id,
+					meet_name, normalized_name, kind, state, started_at,
+					created_at, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`, attendanceSpan.id, state.Meeting, participantID,
+				participant.Name, normalizedMeetName(participant.Name),
+				kind, participantMediaState(participant, kind),
+				startedAt.UnixNano(), updatedAt.UnixNano(),
+				updatedAt.UnixNano()); err != nil {
+				return fmt.Errorf("open attendance media span: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func participantMediaState(participant Participant, kind string) string {
+	if kind == "camera" {
+		if participant.Cam {
+			return "on"
+		}
+		return "off"
+	}
+	if participant.Mic == "unmuted" {
+		return "unmuted"
+	}
+	return "muted"
+}
+
 func (s *Store) ListAttendance(
 	ctx context.Context,
 	meeting string,
@@ -297,6 +493,65 @@ func (s *Store) ListAttendance(
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate attendance spans: %w", err)
+	}
+	return spans, nil
+}
+
+func (s *Store) ListAttendanceMedia(
+	ctx context.Context,
+	meeting string,
+	from time.Time,
+	to time.Time,
+) ([]AttendanceMediaSpan, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT media.id, media.participant_id, media.meet_name,
+			COALESCE(people.canonical_name, media.meet_name),
+			COALESCE(people.username, ''),
+			media.kind, media.state, media.started_at, media.ended_at,
+			COALESCE(media.end_reason, '')
+		FROM attendance_media_spans AS media
+		LEFT JOIN meet_aliases AS aliases
+			ON aliases.normalized_alias = media.normalized_name
+		LEFT JOIN people
+			ON people.id = aliases.person_id
+		WHERE media.meeting_code = ?
+			AND media.started_at < ?
+			AND (media.ended_at IS NULL OR media.ended_at > ?)
+		ORDER BY media.started_at, media.normalized_name, media.kind
+	`, meeting, to.UTC().UnixNano(), from.UTC().UnixNano())
+	if err != nil {
+		return nil, fmt.Errorf("list attendance media spans: %w", err)
+	}
+	defer rows.Close()
+
+	spans := make([]AttendanceMediaSpan, 0)
+	for rows.Next() {
+		var span AttendanceMediaSpan
+		var startedAt int64
+		var endedAt sql.NullInt64
+		if err := rows.Scan(
+			&span.ID,
+			&span.ParticipantID,
+			&span.MeetName,
+			&span.Name,
+			&span.Username,
+			&span.Kind,
+			&span.State,
+			&startedAt,
+			&endedAt,
+			&span.EndReason,
+		); err != nil {
+			return nil, fmt.Errorf("scan attendance media span: %w", err)
+		}
+		span.StartedAt = time.Unix(0, startedAt).UTC()
+		if endedAt.Valid {
+			value := time.Unix(0, endedAt.Int64).UTC()
+			span.EndedAt = &value
+		}
+		spans = append(spans, span)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate attendance media spans: %w", err)
 	}
 	return spans, nil
 }

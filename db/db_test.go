@@ -25,6 +25,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"outbound_jobs",
 		"meet_monitor_state",
 		"attendance_spans",
+		"attendance_media_spans",
 		"attendance_login_challenges",
 		"reminder_deliveries",
 		"idx_remind_at",
@@ -35,6 +36,8 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"idx_outbound_jobs_status",
 		"idx_attendance_spans_range",
 		"idx_attendance_spans_participant",
+		"idx_attendance_media_range",
+		"idx_attendance_media_participant",
 		"idx_attendance_login_phone_created",
 		"idx_attendance_login_expiry",
 	} {

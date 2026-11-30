@@ -93,6 +93,36 @@ var createAttendanceSpansTable = `
 	CREATE INDEX IF NOT EXISTS idx_attendance_spans_participant
 		ON attendance_spans(meeting_code, normalized_name, joined_at);`
 
+var createAttendanceMediaSpansTable = `
+	CREATE TABLE IF NOT EXISTS attendance_media_spans (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		attendance_span_id INTEGER NOT NULL,
+		meeting_code TEXT NOT NULL,
+		participant_id TEXT NOT NULL,
+		meet_name TEXT NOT NULL,
+		normalized_name TEXT NOT NULL,
+		kind TEXT NOT NULL CHECK (kind IN ('camera', 'microphone')),
+		state TEXT NOT NULL CHECK (
+			state IN ('on', 'off', 'unmuted', 'muted')
+		),
+		started_at INTEGER NOT NULL,
+		ended_at INTEGER,
+		end_reason TEXT CHECK (
+			end_reason IN ('changed', 'left', 'monitor_gap')
+		),
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		FOREIGN KEY (attendance_span_id)
+			REFERENCES attendance_spans(id) ON DELETE CASCADE,
+		UNIQUE (attendance_span_id, kind, started_at)
+	);
+	CREATE INDEX IF NOT EXISTS idx_attendance_media_range
+		ON attendance_media_spans(meeting_code, started_at, ended_at);
+	CREATE INDEX IF NOT EXISTS idx_attendance_media_participant
+		ON attendance_media_spans(
+			meeting_code, normalized_name, kind, started_at
+		);`
+
 var createAttendanceLoginChallengesTable = `
 	CREATE TABLE IF NOT EXISTS attendance_login_challenges (
 		id TEXT PRIMARY KEY,
@@ -227,6 +257,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if _, err = database.ExecContext(ctx, createAttendanceSpansTable); err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create attendance spans schema: %w", err)
+	}
+	if _, err = database.ExecContext(ctx, createAttendanceMediaSpansTable); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create attendance media spans schema: %w", err)
 	}
 
 	_, err = database.ExecContext(ctx, createIdentityTables)

@@ -24,14 +24,9 @@
       favicon.dataset.themeFavicon = '';
       document.head.append(favicon);
     }
-    const dark = theme === 'dark';
-    const background = dark ? '#111b2c' : '#ffffff';
-    const border = dark ? '#76dbb4' : '#287d65';
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-      `<rect x="2" y="2" width="60" height="60" rx="16" fill="${background}" ` +
-      `stroke="${border}" stroke-width="4"/>` +
       `<text x="32" y="34" text-anchor="middle" dominant-baseline="central" ` +
-      `font-size="40">🧠</text></svg>`;
+      `font-size="52">🧠</text></svg>`;
     favicon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   };
 

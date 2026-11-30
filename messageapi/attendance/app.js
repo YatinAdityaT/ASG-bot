@@ -8,6 +8,7 @@
     view: localStorage.getItem('attendance-view') || 'week',
     anchor: new Date(),
     spans: [],
+    media: [],
     generatedAt: new Date(),
     person: ''
   };
@@ -98,10 +99,29 @@
     ? state.spans.filter(span => span.name === state.person)
     : state.spans;
 
+  const mediaEnd = span => span.endedAt ? new Date(span.endedAt) : state.generatedAt;
+
+  const clippedMedia = (span, from, to) => {
+    const start = new Date(Math.max(new Date(span.startedAt), from));
+    const end = new Date(Math.min(mediaEnd(span), to));
+    return end > start ? { start, end } : null;
+  };
+
+  const filteredMedia = () => state.person
+    ? state.media.filter(span => span.name === state.person)
+    : state.media;
+
   const durationFor = (spans, from, to) => spans.reduce((total, span) => {
     const overlap = clipped(span, from, to);
     return total + (overlap ? overlap.end - overlap.start : 0);
   }, 0);
+
+  const mediaDurationFor = (spans, kind, mediaState, from, to) =>
+    spans.reduce((total, span) => {
+      if (span.kind !== kind || span.state !== mediaState) return total;
+      const overlap = clippedMedia(span, from, to);
+      return total + (overlap ? overlap.end - overlap.start : 0);
+    }, 0);
 
   const groupByName = spans => {
     const groups = new Map();
@@ -144,8 +164,11 @@
 
   const renderSummary = range => {
     const spans = filteredSpans();
+    const media = filteredMedia();
     const people = new Set(spans.map(span => span.name));
     const total = durationFor(spans, range.from, range.to);
+    const cameraOn = mediaDurationFor(media, 'camera', 'on', range.from, range.to);
+    const micUnmuted = mediaDurationFor(media, 'microphone', 'unmuted', range.from, range.to);
     const days = activeDayKeys(spans, range.from, range.to).size;
     let longest = 0;
     for (const span of spans) {
@@ -154,7 +177,9 @@
     }
     const cards = [
       [people.size, 'People'],
-      [formatDuration(total), 'Combined time'],
+      [formatDuration(total), 'In call'],
+      [formatDuration(cameraOn), 'Camera on'],
+      [formatDuration(micUnmuted), 'Mic unmuted'],
       [days, 'Active days'],
       [formatDuration(longest), 'Longest span']
     ];
@@ -179,17 +204,37 @@
     for (let hour = 0; hour < 24; hour += 3) {
       hours.append(element('span', '', hourLabel(hour)));
     }
-    head.append(hours);
+    const timelineHours = element('div', 'timeline-hours');
+    timelineHours.append(element('span', 'track-label', ''), hours);
+    head.append(timelineHours);
     fragment.append(head);
 
     for (const [name, spans] of groups) {
       const row = element('div', 'timeline-row');
       const identity = element('div');
+      const personMedia = state.media.filter(span => span.name === name);
+      const callTime = durationFor(spans, range.from, range.to);
+      const cameraOn = mediaDurationFor(personMedia, 'camera', 'on', range.from, range.to);
+      const cameraOff = mediaDurationFor(personMedia, 'camera', 'off', range.from, range.to);
+      const micUnmuted = mediaDurationFor(personMedia, 'microphone', 'unmuted', range.from, range.to);
+      const micMuted = mediaDurationFor(personMedia, 'microphone', 'muted', range.from, range.to);
+      const cameraUnknown = Math.max(0, callTime - cameraOn - cameraOff);
+      const micUnknown = Math.max(0, callTime - micUnmuted - micMuted);
+      const cameraText = `Cam: ${formatDuration(cameraOn)} on · ${formatDuration(cameraOff)} off` +
+        (cameraUnknown >= 30_000 ? ` · ${formatDuration(cameraUnknown)} unknown` : '');
+      const micText = `Mic: ${formatDuration(micUnmuted)} unmuted · ${formatDuration(micMuted)} muted` +
+        (micUnknown >= 30_000 ? ` · ${formatDuration(micUnknown)} unknown` : '');
       identity.append(
         element('span', 'person-name', name),
-        element('span', 'person-total', formatDuration(durationFor(spans, range.from, range.to)))
+        element('span', 'person-total', `${formatDuration(callTime)} in call`),
+        element('span', 'person-media-total', cameraText),
+        element('span', 'person-media-total', micText)
       );
-      const track = element('div', 'timeline-track');
+
+      const lanes = element('div', 'timeline-lanes');
+      const attendanceLane = element('div', 'timeline-lane');
+      const attendanceTrack = element('div', 'timeline-track');
+      attendanceLane.append(element('span', 'track-label', 'Call'), attendanceTrack);
       for (const span of spans) {
         const overlap = clipped(span, range.from, range.to);
         if (!overlap) continue;
@@ -197,9 +242,28 @@
         bar.style.left = `${((overlap.start - range.from) / DAY) * 100}%`;
         bar.style.width = `${((overlap.end - overlap.start) / DAY) * 100}%`;
         bar.title = `${timeLabel.format(overlap.start)}–${timeLabel.format(overlap.end)} (${formatDuration(overlap.end - overlap.start)})`;
-        track.append(bar);
+        attendanceTrack.append(bar);
       }
-      row.append(identity, track);
+      lanes.append(attendanceLane);
+
+      for (const [kind, laneLabel] of [['camera', 'Cam'], ['microphone', 'Mic']]) {
+        const lane = element('div', 'timeline-lane');
+        const track = element('div', 'timeline-track media-track');
+        lane.append(element('span', 'track-label', laneLabel), track);
+        for (const span of personMedia.filter(item => item.kind === kind)) {
+          const overlap = clippedMedia(span, range.from, range.to);
+          if (!overlap) continue;
+          const stateClass = `${kind}-${span.state}`;
+          const gapClass = span.endReason === 'monitor_gap' ? ' gap' : '';
+          const bar = element('div', `media-bar ${stateClass}${gapClass}`);
+          bar.style.left = `${((overlap.start - range.from) / DAY) * 100}%`;
+          bar.style.width = `${((overlap.end - overlap.start) / DAY) * 100}%`;
+          bar.title = `${laneLabel} ${span.state}: ${timeLabel.format(overlap.start)}–${timeLabel.format(overlap.end)} (${formatDuration(overlap.end - overlap.start)})`;
+          track.append(bar);
+        }
+        lanes.append(lane);
+      }
+      row.append(identity, lanes);
       fragment.append(row);
     }
     calendar.replaceChildren(fragment);
@@ -320,6 +384,7 @@
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       const data = await response.json();
       state.spans = data.spans || [];
+      state.media = data.media || [];
       state.generatedAt = new Date(data.generatedAt);
       updatePersonFilter();
       status.textContent = `Updated ${timeLabel.format(state.generatedAt)}`;

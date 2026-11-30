@@ -344,6 +344,13 @@ marks monitor outages as unknown gaps instead of claiming that someone left.
 The browser API never returns WhatsApp JIDs, phone numbers, or Google
 participant IDs.
 
+The dashboard also records camera on/off and microphone muted/unmuted spans
+from each accepted Meet snapshot. Day view shows separate Call, Cam, and Mic
+lanes plus known-state duration totals. A dashed end means the monitor stopped
+unexpectedly; time after that boundary is unknown rather than counted as an
+off or muted state. Media history starts when this schema is deployed because
+older snapshots did not retain state transitions.
+
 Every mapped member can sign in with their WhatsApp number and receives a
 six-digit code from the bot in a private chat. Codes expire after 10 minutes,
 are single-use, allow at most five attempts, and are rate-limited per number.

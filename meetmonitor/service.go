@@ -220,6 +220,54 @@ func (s *Service) Attendance(
 	return result, nil
 }
 
+func (s *Service) AttendanceMedia(
+	ctx context.Context,
+	from time.Time,
+	to time.Time,
+) ([]AttendanceMediaSpan, error) {
+	from = from.UTC()
+	to = to.UTC()
+	if from.IsZero() || to.IsZero() || !from.Before(to) ||
+		to.Sub(from) > 400*24*time.Hour {
+		return nil, ErrInvalidAttendanceRange
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	spans, err := s.store.ListAttendanceMedia(ctx, s.meeting, from, to)
+	if err != nil {
+		return nil, err
+	}
+	state, err := s.store.Load(ctx, s.meeting)
+	if errors.Is(err, ErrNotSeen) {
+		return spans, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isOnline(s.now().UTC(), state.LastHeartbeatAt) {
+		return spans, nil
+	}
+
+	heartbeat := state.LastHeartbeatAt.UTC()
+	result := make([]AttendanceMediaSpan, 0, len(spans))
+	for _, span := range spans {
+		if span.EndedAt == nil {
+			endedAt := heartbeat
+			if endedAt.Before(span.StartedAt) {
+				endedAt = span.StartedAt
+			}
+			span.EndedAt = &endedAt
+			span.EndReason = "monitor_gap"
+		}
+		if span.StartedAt.Before(to) &&
+			span.EndedAt != nil && span.EndedAt.After(from) {
+			result = append(result, span)
+		}
+	}
+	return result, nil
+}
+
 func (s *Service) accept(
 	ctx context.Context,
 	snapshot Snapshot,

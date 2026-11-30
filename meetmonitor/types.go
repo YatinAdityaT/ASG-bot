@@ -93,10 +93,24 @@ type AttendanceSpan struct {
 	EndReason     string
 }
 
+type AttendanceMediaSpan struct {
+	ID            int64
+	ParticipantID string
+	MeetName      string
+	Name          string
+	Username      string
+	Kind          string
+	State         string
+	StartedAt     time.Time
+	EndedAt       *time.Time
+	EndReason     string
+}
+
 type StateStore interface {
 	Load(context.Context, string) (PersistedState, error)
 	Save(context.Context, PersistedState) error
 	ListAttendance(context.Context, string, time.Time, time.Time) ([]AttendanceSpan, error)
+	ListAttendanceMedia(context.Context, string, time.Time, time.Time) ([]AttendanceMediaSpan, error)
 }
 
 type JobCreator interface {

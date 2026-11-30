@@ -46,11 +46,24 @@ type attendanceSpanResponse struct {
 	Open      bool    `json:"open"`
 }
 
+type attendanceMediaSpanResponse struct {
+	Name      string  `json:"name"`
+	Username  string  `json:"username,omitempty"`
+	MeetName  string  `json:"meetName"`
+	Kind      string  `json:"kind"`
+	State     string  `json:"state"`
+	StartedAt string  `json:"startedAt"`
+	EndedAt   *string `json:"endedAt"`
+	EndReason string  `json:"endReason,omitempty"`
+	Open      bool    `json:"open"`
+}
+
 type attendanceResponse struct {
-	From        string                   `json:"from"`
-	To          string                   `json:"to"`
-	GeneratedAt string                   `json:"generatedAt"`
-	Spans       []attendanceSpanResponse `json:"spans"`
+	From        string                        `json:"from"`
+	To          string                        `json:"to"`
+	GeneratedAt string                        `json:"generatedAt"`
+	Spans       []attendanceSpanResponse      `json:"spans"`
+	Media       []attendanceMediaSpanResponse `json:"media"`
 }
 
 func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.Request) {
@@ -153,7 +166,7 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f4f7fb">
-<title>Sign in · Focused attendance</title>
+<title>ADHD Support Group Accountability call attendance</title>
 <link rel="stylesheet" href="/attendance/assets/styles.css">
 <script src="/attendance/assets/theme.js"></script></head>
 <body class="login-page">
@@ -242,7 +255,7 @@ func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f4f7fb">
-<title>Enter your code · Focused attendance</title>
+<title>ADHD Support Group Accountability call attendance</title>
 <link rel="stylesheet" href="/attendance/assets/styles.css">
 <script src="/attendance/assets/theme.js"></script></head>
 <body class="login-page">
@@ -459,11 +472,21 @@ func (server *Server) getAttendanceSpans(writer http.ResponseWriter, request *ht
 		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
+	media, err := server.meet.AttendanceMedia(request.Context(), from, to)
+	if errors.Is(err, meetmonitor.ErrInvalidAttendanceRange) {
+		writeError(writer, http.StatusBadRequest, "invalid_range", "attendance range must be between one instant and 400 days")
+		return
+	}
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
 	response := attendanceResponse{
 		From:        from.UTC().Format(time.RFC3339),
 		To:          to.UTC().Format(time.RFC3339),
 		GeneratedAt: server.now().UTC().Format(time.RFC3339),
 		Spans:       make([]attendanceSpanResponse, 0, len(spans)),
+		Media:       make([]attendanceMediaSpanResponse, 0, len(media)),
 	}
 	for _, span := range spans {
 		item := attendanceSpanResponse{
@@ -479,6 +502,23 @@ func (server *Server) getAttendanceSpans(writer http.ResponseWriter, request *ht
 			item.LeftAt = &value
 		}
 		response.Spans = append(response.Spans, item)
+	}
+	for _, span := range media {
+		item := attendanceMediaSpanResponse{
+			Name:      span.Name,
+			Username:  span.Username,
+			MeetName:  span.MeetName,
+			Kind:      span.Kind,
+			State:     span.State,
+			StartedAt: span.StartedAt.Format(time.RFC3339),
+			EndReason: span.EndReason,
+			Open:      span.EndedAt == nil,
+		}
+		if span.EndedAt != nil {
+			value := span.EndedAt.Format(time.RFC3339)
+			item.EndedAt = &value
+		}
+		response.Media = append(response.Media, item)
 	}
 	writeJSON(writer, http.StatusOK, response)
 }

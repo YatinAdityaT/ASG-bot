@@ -215,6 +215,77 @@ func TestServiceTracksContinuousParticipantJoinTimes(t *testing.T) {
 	}
 }
 
+func TestServiceTracksCameraAndMicrophoneStateDurations(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	env := newServiceEnvironment(t, now)
+	snapshot := validSnapshot(now)
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(30 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants[0].Cam = true
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(60 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants[0].Mic = "unmuted"
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(90 * time.Second)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants[0].Cam = false
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	env.now = now.Add(2 * time.Minute)
+	snapshot.Sequence++
+	snapshot.CapturedAt = env.now
+	snapshot.Participants = nil
+	if _, err := env.service.Process(context.Background(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	spans, err := env.service.AttendanceMedia(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != 5 {
+		t.Fatalf("media spans = %#v, want 5 transitions", spans)
+	}
+	assertMediaSpan := func(
+		index int,
+		kind, state string,
+		startedAt, endedAt time.Time,
+	) {
+		t.Helper()
+		span := spans[index]
+		if span.Kind != kind || span.State != state ||
+			!span.StartedAt.Equal(startedAt) ||
+			span.EndedAt == nil || !span.EndedAt.Equal(endedAt) {
+			t.Fatalf("media span %d = %#v", index, span)
+		}
+	}
+	assertMediaSpan(0, "camera", "off", now, now.Add(30*time.Second))
+	assertMediaSpan(1, "microphone", "muted", now, now.Add(time.Minute))
+	assertMediaSpan(2, "camera", "on", now.Add(30*time.Second), now.Add(90*time.Second))
+	assertMediaSpan(3, "microphone", "unmuted", now.Add(time.Minute), env.now)
+	assertMediaSpan(4, "camera", "off", now.Add(90*time.Second), env.now)
+}
+
 func TestServiceMarksUnknownTimeAcrossMonitorGap(t *testing.T) {
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	env := newServiceEnvironment(t, now)
