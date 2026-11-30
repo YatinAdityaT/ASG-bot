@@ -347,10 +347,10 @@ participant IDs.
 The dashboard also records camera on/off and microphone muted/unmuted spans
 from each accepted Meet snapshot. Day view combines call presence and media
 state into one color-coded timeline per person, with known-state duration
-totals beside it. If monitoring resumes with the same participant still
-present, the attendance span is stitched across the interruption. Media
-history starts when this schema is deployed because older snapshots did not
-retain state transitions.
+totals beside it. The timeline always covers the full day and leaves monitor
+downtime blank and uncounted; activity resumes on the same person's row after
+monitoring returns. Media history starts when this schema is deployed because
+older snapshots did not retain state transitions.
 
 Every mapped member can sign in with their WhatsApp number and receives a
 six-digit code from the bot in a private chat. Codes expire after 10 minutes,

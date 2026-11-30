@@ -201,14 +201,24 @@ func syncAttendanceSpans(
 				return fmt.Errorf("update attendance participant name: %w", err)
 			}
 		default:
+			closeAt := joinedAt
+			if previousHeartbeat.Valid {
+				heartbeat := time.Unix(0, previousHeartbeat.Int64).UTC()
+				if heartbeat.Before(closeAt) {
+					closeAt = heartbeat
+				}
+			}
+			if closeAt.Before(span.joinedAt) {
+				closeAt = span.joinedAt
+			}
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE attendance_spans
-				SET meet_name = ?, normalized_name = ?, updated_at = ?
+				SET left_at = ?, end_reason = 'monitor_gap', updated_at = ?
 				WHERE id = ?
-			`, participant.Name, normalizedMeetName(participant.Name),
-				updatedAt.UnixNano(), span.id); err != nil {
-				return fmt.Errorf("stitch attendance span across monitor gap: %w", err)
+			`, closeAt.UnixNano(), updatedAt.UnixNano(), span.id); err != nil {
+				return fmt.Errorf("close attendance span at monitor gap: %w", err)
 			}
+			delete(open, participantID)
 		}
 	}
 
