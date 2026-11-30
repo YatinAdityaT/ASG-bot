@@ -12,10 +12,17 @@
   const seenChats = new Set();
   const recentLeaveAnnouncements = new Map();
   const MAX = 2000;
+  const ROSTER_PROBE_INTERVAL_MS = 15_000;
+  const ROSTER_PROBE_SETTLE_MS = 1_000;
   let confirmationTimer = null;
   let confirmationGeneration = 0;
   let mutationTimer = null;
   let scanInterval = null;
+  let rosterProbeTimer = null;
+  let rosterProbeActive = false;
+  let rosterProbeStartedAt = 0;
+  let nextRosterProbeAt = Date.now();
+  let rosterPanelCache = new Map();
   let observer = null;
   let stopped = false;
   let chatOpened = false;
@@ -94,6 +101,8 @@
     confirmationTimer = null;
     if (scanInterval !== null) clearInterval(scanInterval);
     scanInterval = null;
+    if (rosterProbeTimer !== null) clearTimeout(rosterProbeTimer);
+    rosterProbeTimer = null;
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     setDisplayBlackout(false);
     if (window.__mmStop === stopStaleWork) window.__mmStop = null;
@@ -114,6 +123,12 @@
     roster = participantTracker.roster;
     instanceId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     baselineUntil = Date.now() + 8000;
+    rosterProbeActive = false;
+    rosterProbeStartedAt = 0;
+    nextRosterProbeAt = Date.now();
+    rosterPanelCache = new Map();
+    if (rosterProbeTimer !== null) clearTimeout(rosterProbeTimer);
+    rosterProbeTimer = null;
   };
 
   const deliver = message => {
@@ -175,7 +190,21 @@
       resetTrackingBaseline();
       wasInCall = true;
     }
-    chatOpened = window.MMMeetChat?.openChat(document) || chatOpened;
+    const scanStartedAt = Date.now();
+    if (rosterProbeActive &&
+        scanStartedAt - rosterProbeStartedAt < ROSTER_PROBE_SETTLE_MS) {
+      if (rosterProbeTimer === null) {
+        rosterProbeTimer = setTimeout(() => {
+          rosterProbeTimer = null;
+          scan();
+        }, ROSTER_PROBE_SETTLE_MS - (scanStartedAt - rosterProbeStartedAt));
+      }
+      return;
+    }
+    const completingRosterProbe = rosterProbeActive;
+    if (!completingRosterProbe) {
+      chatOpened = window.MMMeetChat?.openChat(document) || chatOpened;
+    }
     const groups = new Map();
     for (const tile of document.querySelectorAll(S.tileSel)) {
       const id = tile.getAttribute(S.idAttr);
@@ -184,7 +213,7 @@
       groups.get(id).push(tile);
     }
 
-    const now = new Map();
+    let now = new Map();
     for (const [id, tiles] of groups) {
       const previous = roster.get(id);
       const name = S.pickName(tiles);
@@ -195,6 +224,19 @@
         self: tiles.some(t => S.detectSelf(t)),
         host: tiles.some(t => S.detectHost(t))
       });
+    }
+    if (completingRosterProbe) {
+      rosterPanelCache = new Map(now);
+      rosterProbeActive = false;
+      nextRosterProbeAt = scanStartedAt + ROSTER_PROBE_INTERVAL_MS;
+      if (rosterProbeTimer !== null) clearTimeout(rosterProbeTimer);
+      rosterProbeTimer = null;
+      chatOpened = window.MMMeetChat?.openChat(document) || chatOpened;
+    } else {
+      now = window.MMMeetRoster?.mergeCachedRoster(
+        now,
+        rosterPanelCache
+      ) || now;
     }
 
     const myState = S.selfState();
@@ -267,6 +309,19 @@
         emit('chat_message', msgId, { name: senderName, text });
         seenChats.add(msgId);
       }
+    }
+
+    if (!rosterProbeActive &&
+        Date.now() >= nextRosterProbeAt &&
+        window.MMMeetRoster?.openRoster(document)) {
+      rosterProbeActive = true;
+      rosterProbeStartedAt = Date.now();
+      rosterProbeTimer = setTimeout(() => {
+        rosterProbeTimer = null;
+        scan();
+      }, ROSTER_PROBE_SETTLE_MS);
+    } else if (!rosterProbeActive && Date.now() >= nextRosterProbeAt) {
+      nextRosterProbeAt = Date.now() + ROSTER_PROBE_INTERVAL_MS;
     }
 
     scheduleConfirmation();

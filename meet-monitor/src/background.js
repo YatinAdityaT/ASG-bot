@@ -37,6 +37,7 @@ const CONTENT_SCRIPT_FILES = [
   'src/selectors.js',
   'src/state.js',
   'src/meet-chat.js',
+  'src/meet-roster.js',
   'src/meet-call.js',
   'src/identity-probe.js',
   'src/content.js'
