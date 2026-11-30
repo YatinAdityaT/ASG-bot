@@ -202,6 +202,7 @@ func defaultRuntimeDependencies() runtimeDependencies {
 				messageapi.WithMeetReminders(reminders),
 				messageapi.WithAttendanceOTP(database, sender, lids),
 				messageapi.WithBotHealth(bothealth.NewStore(database)),
+				messageapi.WithGroupLister(sender),
 			}
 			if os.Getenv("ASG_BOT_RUNTIME_MODE") == "phone-bot" {
 				settings, err := relay.Load(relay.RoleTermux, cfg.APIToken)

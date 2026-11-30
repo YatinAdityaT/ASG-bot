@@ -23,6 +23,7 @@ import (
 	"whatsappBot/utils"
 
 	waStore "go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
 )
 
 const (
@@ -43,9 +44,14 @@ type Server struct {
 	limiter       *fixedWindowLimiter
 	attendanceOTP *attendanceOTPAuth
 	botHealth     *bothealth.Store
+	groups        groupLister
 }
 
 type Option func(*Server)
+
+type groupLister interface {
+	GetJoinedGroups(context.Context) ([]*types.GroupInfo, error)
+}
 
 func WithMeetService(service *meetmonitor.Service) Option {
 	return func(server *Server) {
@@ -93,6 +99,14 @@ func WithAttendanceOTP(
 func WithBotHealth(store *bothealth.Store) Option {
 	return func(server *Server) {
 		server.botHealth = store
+	}
+}
+
+func WithGroupLister(candidate any) Option {
+	return func(server *Server) {
+		if lister, ok := candidate.(groupLister); ok {
+			server.groups = lister
+		}
 	}
 }
 
@@ -212,6 +226,12 @@ func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 		server.submitMessage(writer, request)
+	case request.URL.Path == "/v1/groups":
+		if request.Method != http.MethodGet {
+			methodNotAllowed(writer, http.MethodGet)
+			return
+		}
+		server.listGroups(writer, request)
 	case request.URL.Path == "/v1/meet-events":
 		if request.Method != http.MethodPost {
 			methodNotAllowed(writer, http.MethodPost)
