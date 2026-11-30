@@ -103,7 +103,9 @@ func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.
 			return
 		}
 		server.getAttendanceSpans(writer, request)
-	case "/attendance/assets/app.js", "/attendance/assets/styles.css":
+	case "/attendance/assets/app.js",
+		"/attendance/assets/theme.js",
+		"/attendance/assets/styles.css":
 		if request.Method != http.MethodGet {
 			methodNotAllowed(writer, http.MethodGet)
 			return
@@ -150,9 +152,20 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 	_, _ = fmt.Fprintf(writer, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f7fb">
 <title>Sign in · Focused attendance</title>
-<link rel="stylesheet" href="/attendance/assets/styles.css"></head>
-<body class="login-page"><main class="login-card">
+<link rel="stylesheet" href="/attendance/assets/styles.css">
+<script src="/attendance/assets/theme.js"></script></head>
+<body class="login-page">
+<label class="theme-control login-theme-control">
+<span>Theme</span>
+<select data-theme-select aria-label="Color theme">
+<option value="auto">Auto</option>
+<option value="light">Light</option>
+<option value="dark">Dark</option>
+</select>
+</label>
+<main class="login-card">
 <div class="login-mark" aria-hidden="true">F</div>
 <p class="eyebrow">Focused accountability</p>
 <h1>See how we show up</h1>
@@ -164,7 +177,7 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 placeholder="+91 98765 43210" maxlength="24" required autofocus></label>
 <button type="submit">Send login code</button>
 </form>
-<p class="privacy-note">🔒 Your phone number is only used to find your private WhatsApp chat.</p>
+<p class="privacy-note"><span aria-hidden="true">●</span> Your number is only used to find your private WhatsApp chat.</p>
 </main></body></html>`, errorMessage)
 }
 
@@ -228,9 +241,20 @@ func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *
 	_, _ = fmt.Fprintf(writer, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f7fb">
 <title>Enter your code · Focused attendance</title>
-<link rel="stylesheet" href="/attendance/assets/styles.css"></head>
-<body class="login-page"><main class="login-card">
+<link rel="stylesheet" href="/attendance/assets/styles.css">
+<script src="/attendance/assets/theme.js"></script></head>
+<body class="login-page">
+<label class="theme-control login-theme-control">
+<span>Theme</span>
+<select data-theme-select aria-label="Color theme">
+<option value="auto">Auto</option>
+<option value="light">Light</option>
+<option value="dark">Dark</option>
+</select>
+</label>
+<main class="login-card">
 <a class="back-link" href="/attendance/login">← Use another number</a>
 <div class="login-mark" aria-hidden="true">F</div>
 <p class="eyebrow">Check WhatsApp</p>
@@ -402,6 +426,9 @@ func (server *Server) attendanceAsset(writer http.ResponseWriter, path string) {
 	switch path {
 	case "/attendance/assets/app.js":
 		file = "attendance/app.js"
+		contentType = "text/javascript; charset=utf-8"
+	case "/attendance/assets/theme.js":
+		file = "attendance/theme.js"
 		contentType = "text/javascript; charset=utf-8"
 	case "/attendance/assets/styles.css":
 		file = "attendance/styles.css"

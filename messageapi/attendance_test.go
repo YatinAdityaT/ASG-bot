@@ -94,6 +94,14 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		response.Header().Get("Content-Type") != "text/css; charset=utf-8" {
 		t.Fatalf("login stylesheet response = %d %#v", response.Code, response.Header())
 	}
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/theme.js", nil, nil)
+	if response.Code != http.StatusOK ||
+		response.Header().Get("Content-Type") != "text/javascript; charset=utf-8" ||
+		!strings.Contains(response.Body.String(), "prefers-color-scheme") ||
+		!strings.Contains(response.Body.String(), "🧠") ||
+		!strings.Contains(response.Body.String(), "data-theme-favicon") {
+		t.Fatalf("theme script response = %d %#v", response.Code, response.Header())
+	}
 }
 
 func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
@@ -159,6 +167,20 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		cookie.SameSite != http.SameSiteLaxMode ||
 		cookie.Path != "/attendance" {
 		t.Fatalf("session cookie = %#v", cookie)
+	}
+
+	page := request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/",
+		nil,
+		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
+	)
+	if page.Code != http.StatusOK ||
+		!strings.Contains(page.Body.String(), "data-theme-select") ||
+		!strings.Contains(page.Body.String(), "/attendance/assets/theme.js") {
+		t.Fatalf("themed attendance page = %d %q", page.Code, page.Body.String())
 	}
 
 	query := url.Values{

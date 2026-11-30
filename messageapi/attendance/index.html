@@ -3,22 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#f4f7fb">
   <title>Focused attendance</title>
   <link rel="stylesheet" href="/attendance/assets/styles.css">
+  <script src="/attendance/assets/theme.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <p class="eyebrow">Focused accountability</p>
-      <h1>Attendance</h1>
+    <div class="brand-lockup">
+      <div class="brand-mark" aria-hidden="true">F</div>
+      <div>
+        <p class="eyebrow">Focused accountability</p>
+        <h1>Attendance</h1>
+      </div>
     </div>
-    <form method="post" action="/attendance/logout">
-      <button class="quiet" type="submit">Sign out</button>
-    </form>
+    <div class="topbar-actions">
+      <label class="theme-control">
+        <span>Theme</span>
+        <select data-theme-select aria-label="Color theme">
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <form method="post" action="/attendance/logout">
+        <button class="quiet" type="submit">Sign out</button>
+      </form>
+    </div>
   </header>
 
   <main>
+    <section class="page-intro">
+      <div>
+        <p class="section-kicker">Group overview</p>
+        <p class="page-description">A private view of shared focus time and consistency.</p>
+      </div>
+      <span class="timezone-badge">IST · UTC+5:30</span>
+    </section>
+
     <section class="toolbar" aria-label="Calendar controls">
       <div class="date-nav">
         <button id="previous" class="icon-button" type="button" aria-label="Previous period">←</button>
