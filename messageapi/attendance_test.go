@@ -102,6 +102,12 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		!strings.Contains(response.Body.String(), "data-theme-favicon") {
 		t.Fatalf("theme script response = %d %#v", response.Code, response.Header())
 	}
+	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/app.js", nil, nil)
+	if response.Code != http.StatusOK ||
+		!strings.Contains(response.Body.String(), "hour12: true") ||
+		!strings.Contains(response.Body.String(), "hourLabel(hour)") {
+		t.Fatalf("12-hour attendance script response = %d", response.Code)
+	}
 }
 
 func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {

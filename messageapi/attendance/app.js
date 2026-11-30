@@ -72,7 +72,11 @@
   const fullDayLabel = dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const monthLabel = dateFormat({ month: 'long', year: 'numeric' });
   const monthOnly = dateFormat({ month: 'long' });
-  const timeLabel = dateFormat({ hour: 'numeric', minute: '2-digit' });
+  const timeLabel = dateFormat({ hour: 'numeric', minute: '2-digit', hour12: true });
+  const hourLabel = hour => {
+    const normalized = hour % 12 || 12;
+    return `${normalized} ${hour < 12 ? 'AM' : 'PM'}`;
+  };
 
   const formatDuration = milliseconds => {
     const minutes = Math.max(0, Math.round(milliseconds / 60000));
@@ -172,7 +176,9 @@
     const head = element('div', 'timeline-head');
     head.append(element('div', '', 'Person'));
     const hours = element('div', 'hours');
-    for (let hour = 0; hour < 24; hour += 3) hours.append(element('span', '', `${hour}:00`));
+    for (let hour = 0; hour < 24; hour += 3) {
+      hours.append(element('span', '', hourLabel(hour)));
+    }
     head.append(hours);
     fragment.append(head);
 
