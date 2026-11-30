@@ -291,6 +291,42 @@ func TestAttendanceLoginDoesNotEnumerateMembersAndRejectsCrossSiteForms(t *testi
 		},
 	)
 	assertError(t, crossSite, http.StatusForbidden, "origin_forbidden")
+
+	browserSameOrigin := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=invalid"),
+		map[string]string{
+			"Content-Type":   "application/x-www-form-urlencoded",
+			"Origin":         "https://proxy-facing.example",
+			"Sec-Fetch-Site": "same-origin",
+		},
+	)
+	if browserSameOrigin.Code != http.StatusSeeOther ||
+		browserSameOrigin.Header().Get("Location") !=
+			"/attendance/login?error=invalid" {
+		t.Fatalf(
+			"browser same-origin response = %d %#v",
+			browserSameOrigin.Code,
+			browserSameOrigin.Header(),
+		)
+	}
+
+	browserCrossSite := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=invalid"),
+		map[string]string{
+			"Content-Type":   "application/x-www-form-urlencoded",
+			"Origin":         "https://example.com",
+			"Sec-Fetch-Site": "cross-site",
+		},
+	)
+	assertError(t, browserCrossSite, http.StatusForbidden, "origin_forbidden")
 }
 
 func newAttendanceFixture(

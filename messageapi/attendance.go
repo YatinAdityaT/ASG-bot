@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -360,16 +361,23 @@ func attendanceSameOrigin(request *http.Request) bool {
 	switch strings.ToLower(strings.TrimSpace(request.Header.Get("Sec-Fetch-Site"))) {
 	case "cross-site":
 		return false
+	case "same-origin":
+		return true
 	}
 	origin := strings.TrimSpace(request.Header.Get("Origin"))
 	if origin == "" {
 		return true
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host != request.Host {
+	if err != nil || parsed.User != nil ||
+		(parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return false
 	}
-	return parsed.Scheme == "https" || parsed.Scheme == "http"
+	requestHost := request.Host
+	if host, _, splitErr := net.SplitHostPort(requestHost); splitErr == nil {
+		requestHost = host
+	}
+	return strings.EqualFold(parsed.Hostname(), strings.Trim(requestHost, "[]"))
 }
 
 func (server *Server) requireAttendanceSession(
