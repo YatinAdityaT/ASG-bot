@@ -59,11 +59,13 @@ type attendanceMediaSpanResponse struct {
 }
 
 type attendanceResponse struct {
-	From        string                        `json:"from"`
-	To          string                        `json:"to"`
-	GeneratedAt string                        `json:"generatedAt"`
-	Spans       []attendanceSpanResponse      `json:"spans"`
-	Media       []attendanceMediaSpanResponse `json:"media"`
+	From               string                        `json:"from"`
+	To                 string                        `json:"to"`
+	GeneratedAt        string                        `json:"generatedAt"`
+	BotHeartbeatAt     *string                       `json:"botHeartbeatAt"`
+	MonitorHeartbeatAt *string                       `json:"monitorHeartbeatAt"`
+	Spans              []attendanceSpanResponse      `json:"spans"`
+	Media              []attendanceMediaSpanResponse `json:"media"`
 }
 
 func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.Request) {
@@ -170,19 +172,15 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 <link rel="stylesheet" href="/attendance/assets/styles.css">
 <script src="/attendance/assets/theme.js"></script></head>
 <body class="login-page">
-<label class="theme-control login-theme-control">
-<span>Theme</span>
-<select data-theme-select aria-label="Color theme">
-<option value="auto">Auto</option>
-<option value="light">Light</option>
-<option value="dark">Dark</option>
-</select>
-</label>
+<button class="theme-toggle login-theme-toggle" type="button"
+data-theme-toggle title="Theme" aria-label="Theme: System">
+<span aria-hidden="true">🖥️</span>
+</button>
 <main class="login-card">
 <div class="login-mark" aria-hidden="true">🧠</div>
-<p class="eyebrow">Focused accountability</p>
-<h1>See how we show up</h1>
-<p class="muted">Use the WhatsApp number mapped to your group profile. We’ll send the code privately.</p>
+<p class="eyebrow">ADHD Support Group</p>
+<h1>Accountability call attendance</h1>
+<p class="muted">Sign in with the WhatsApp number mapped to your group profile. We’ll send the code privately.</p>
 %s
 <form method="post" action="/attendance/login">
 <label>WhatsApp number
@@ -259,14 +257,10 @@ func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *
 <link rel="stylesheet" href="/attendance/assets/styles.css">
 <script src="/attendance/assets/theme.js"></script></head>
 <body class="login-page">
-<label class="theme-control login-theme-control">
-<span>Theme</span>
-<select data-theme-select aria-label="Color theme">
-<option value="auto">Auto</option>
-<option value="light">Light</option>
-<option value="dark">Dark</option>
-</select>
-</label>
+<button class="theme-toggle login-theme-toggle" type="button"
+data-theme-toggle title="Theme" aria-label="Theme: System">
+<span aria-hidden="true">🖥️</span>
+</button>
 <main class="login-card">
 <a class="back-link" href="/attendance/login">← Use another number</a>
 <div class="login-mark" aria-hidden="true">🧠</div>
@@ -481,12 +475,36 @@ func (server *Server) getAttendanceSpans(writer http.ResponseWriter, request *ht
 		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
+	monitorStatus, err := server.meet.Status(request.Context())
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	var monitorHeartbeatAt *string
+	if monitorStatus.LastHeartbeatAt != nil {
+		value := monitorStatus.LastHeartbeatAt.UTC().Format(time.RFC3339)
+		monitorHeartbeatAt = &value
+	}
+	var botHeartbeatAt *string
+	if server.botHealth != nil {
+		runtimeState, err := server.botHealth.Current(request.Context())
+		if err != nil {
+			writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
+			return
+		}
+		if runtimeState != nil {
+			value := runtimeState.LastHeartbeatAt.UTC().Format(time.RFC3339)
+			botHeartbeatAt = &value
+		}
+	}
 	response := attendanceResponse{
-		From:        from.UTC().Format(time.RFC3339),
-		To:          to.UTC().Format(time.RFC3339),
-		GeneratedAt: server.now().UTC().Format(time.RFC3339),
-		Spans:       make([]attendanceSpanResponse, 0, len(spans)),
-		Media:       make([]attendanceMediaSpanResponse, 0, len(media)),
+		From:               from.UTC().Format(time.RFC3339),
+		To:                 to.UTC().Format(time.RFC3339),
+		GeneratedAt:        server.now().UTC().Format(time.RFC3339),
+		BotHeartbeatAt:     botHeartbeatAt,
+		MonitorHeartbeatAt: monitorHeartbeatAt,
+		Spans:              make([]attendanceSpanResponse, 0, len(spans)),
+		Media:              make([]attendanceMediaSpanResponse, 0, len(media)),
 	}
 	for _, span := range spans {
 		item := attendanceSpanResponse{

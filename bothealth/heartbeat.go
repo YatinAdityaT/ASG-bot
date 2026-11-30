@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	defaultLocalInterval = time.Minute
+	defaultLocalInterval = 5 * time.Second
 	defaultGroupInterval = time.Hour
 )
 

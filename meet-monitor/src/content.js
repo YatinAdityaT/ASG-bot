@@ -338,7 +338,7 @@
   observer.observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['data-is-muted']
   });
-  scanInterval = setInterval(scan, 3000);
+  scanInterval = setInterval(scan, 5_000);
   const meetPolicy = window.MMMeetPolicy;
   if (!meetPolicy) scan();
 

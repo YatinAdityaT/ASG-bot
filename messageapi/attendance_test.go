@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"whatsappBot/bothealth"
 	"whatsappBot/config"
 	appdb "whatsappBot/db"
 	"whatsappBot/meetmonitor"
@@ -99,6 +100,9 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		response.Header().Get("Content-Type") != "text/javascript; charset=utf-8" ||
 		!strings.Contains(response.Body.String(), "prefers-color-scheme") ||
 		!strings.Contains(response.Body.String(), "🧠") ||
+		!strings.Contains(response.Body.String(), "🖥️") ||
+		!strings.Contains(response.Body.String(), "☀️") ||
+		!strings.Contains(response.Body.String(), "🌙") ||
 		!strings.Contains(response.Body.String(), "data-theme-favicon") ||
 		strings.Contains(response.Body.String(), "<rect") {
 		t.Fatalf("theme script response = %d %#v", response.Code, response.Header())
@@ -109,13 +113,17 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 			response.Body.String(),
 			"<title>ADHD Support Group Accountability call attendance</title>",
 		) ||
+		!strings.Contains(response.Body.String(), "<p class=\"eyebrow\">ADHD Support Group</p>") ||
+		!strings.Contains(response.Body.String(), "<h1>Accountability call attendance</h1>") ||
+		strings.Contains(response.Body.String(), "See how we show up") ||
 		!strings.Contains(response.Body.String(), `class="login-mark" aria-hidden="true">🧠</div>`) {
 		t.Fatalf("attendance login title response = %d", response.Code)
 	}
 	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/app.js", nil, nil)
 	if response.Code != http.StatusOK ||
 		!strings.Contains(response.Body.String(), "hour12: true") ||
-		!strings.Contains(response.Body.String(), "hourLabel(hour)") {
+		!strings.Contains(response.Body.String(), "hourLabel(hour)") ||
+		!strings.Contains(response.Body.String(), "setInterval(load, 5_000)") {
 		t.Fatalf("12-hour attendance script response = %d", response.Code)
 	}
 }
@@ -194,7 +202,8 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
 	)
 	if page.Code != http.StatusOK ||
-		!strings.Contains(page.Body.String(), "data-theme-select") ||
+		!strings.Contains(page.Body.String(), "data-theme-toggle") ||
+		!strings.Contains(page.Body.String(), `title="Theme"`) ||
 		!strings.Contains(page.Body.String(), "/attendance/assets/theme.js") ||
 		!strings.Contains(
 			page.Body.String(),
@@ -202,6 +211,8 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		) ||
 		!strings.Contains(page.Body.String(), `class="brand-mark" aria-hidden="true">🧠</div>`) ||
 		!strings.Contains(page.Body.String(), "Camera on · muted") ||
+		!strings.Contains(page.Body.String(), `id="bot-heartbeat"`) ||
+		!strings.Contains(page.Body.String(), `id="monitor-heartbeat"`) ||
 		strings.Contains(page.Body.String(), "Dashed end: monitor stopped") {
 		t.Fatalf("themed attendance page = %d %q", page.Code, page.Body.String())
 	}
@@ -222,7 +233,9 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		t.Fatalf("attendance API response = %d %q", api.Code, api.Body.String())
 	}
 	var body struct {
-		Spans []struct {
+		BotHeartbeatAt     *string `json:"botHeartbeatAt"`
+		MonitorHeartbeatAt *string `json:"monitorHeartbeatAt"`
+		Spans              []struct {
 			Name     string `json:"name"`
 			Username string `json:"username"`
 			MeetName string `json:"meetName"`
@@ -236,6 +249,12 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		} `json:"media"`
 	}
 	decodeResponse(t, api, &body)
+	if body.BotHeartbeatAt == nil ||
+		*body.BotHeartbeatAt != fixedNow.Format(time.RFC3339) ||
+		body.MonitorHeartbeatAt == nil ||
+		*body.MonitorHeartbeatAt != fixedNow.Format(time.RFC3339) {
+		t.Fatalf("attendance heartbeats = %#v", body)
+	}
 	if len(body.Spans) != 1 ||
 		body.Spans[0].Name != "Alice Canonical" ||
 		body.Spans[0].Username != "alice" ||
@@ -467,6 +486,10 @@ func newAttendanceFixture(
 	if _, err := meet.Process(context.Background(), snapshot); err != nil {
 		t.Fatal(err)
 	}
+	runtimeStore := bothealth.NewStore(database)
+	if _, err := runtimeStore.Begin(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
 	sender := &attendanceSender{}
 	return messageapi.New(
 		cfg,
@@ -474,6 +497,7 @@ func newAttendanceFixture(
 		now,
 		messageapi.WithMeetService(meet),
 		messageapi.WithAttendanceOTP(database, sender, nil),
+		messageapi.WithBotHealth(runtimeStore),
 	), &current, participantID, sender
 }
 

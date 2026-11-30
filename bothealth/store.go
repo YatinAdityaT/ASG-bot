@@ -22,6 +22,27 @@ func NewStore(database *sql.DB) *Store {
 	return &Store{db: database}
 }
 
+func (s *Store) Current(ctx context.Context) (*PreviousRun, error) {
+	var startedAt, lastHeartbeatAt int64
+	var stoppedGracefully int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT started_at, last_heartbeat_at, stopped_gracefully
+		FROM bot_runtime_state
+		WHERE id = 1
+	`).Scan(&startedAt, &lastHeartbeatAt, &stoppedGracefully)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read bot runtime state: %w", err)
+	}
+	return &PreviousRun{
+		StartedAt:         fromDatabaseTime(startedAt),
+		LastHeartbeatAt:   fromDatabaseTime(lastHeartbeatAt),
+		StoppedGracefully: stoppedGracefully == 1,
+	}, nil
+}
+
 func (s *Store) Begin(ctx context.Context, now time.Time) (*PreviousRun, error) {
 	if _, err := s.db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS bot_runtime_state (
@@ -34,24 +55,9 @@ func (s *Store) Begin(ctx context.Context, now time.Time) (*PreviousRun, error) 
 		return nil, fmt.Errorf("create bot runtime state: %w", err)
 	}
 
-	var previous *PreviousRun
-	var startedAt, lastHeartbeatAt int64
-	var stoppedGracefully int
-	err := s.db.QueryRowContext(ctx, `
-		SELECT started_at, last_heartbeat_at, stopped_gracefully
-		FROM bot_runtime_state
-		WHERE id = 1
-	`).Scan(&startedAt, &lastHeartbeatAt, &stoppedGracefully)
-	switch {
-	case err == nil:
-		previous = &PreviousRun{
-			StartedAt:         fromDatabaseTime(startedAt),
-			LastHeartbeatAt:   fromDatabaseTime(lastHeartbeatAt),
-			StoppedGracefully: stoppedGracefully == 1,
-		}
-	case errors.Is(err, sql.ErrNoRows):
-	default:
-		return nil, fmt.Errorf("read previous bot runtime state: %w", err)
+	previous, err := s.Current(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	timestamp := now.UTC().UnixNano()

@@ -21,7 +21,7 @@ const MAX_ATTEMPTS = 10;
 const REQUEST_TIMEOUT_MS = 15_000;
 const HEARTBEAT_ALARM = 'meet-state-heartbeat';
 const STATE_RETRY_ALARM = 'meet-state-retry';
-const HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MS = 5_000;
 const SOURCE_STALE_MS = 45_000;
 const SESSION_KEY = 'monitorSession';
 const PENDING_SNAPSHOT_KEY = 'pendingMeetSnapshot';
@@ -1074,10 +1074,6 @@ async function queueSnapshotForSession(session, force, heartbeat = false) {
   });
   const pending = pendingStored[PENDING_SNAPSHOT_KEY];
 
-  if (heartbeat && pending?.sessionId === session.sessionId) {
-    return flushPendingSnapshot(session, pending);
-  }
-
   const sequence = session.sequence + 1;
   const tabEnabled = await isTabMonitoringEnabled(session.sourceTabId);
   const body = MMSnapshot.build({
@@ -1090,6 +1086,11 @@ async function queueSnapshotForSession(session, force, heartbeat = false) {
     roster: session.roster
   });
   const stateKey = MMSnapshot.stateKey(body);
+  if (heartbeat &&
+      pending?.sessionId === session.sessionId &&
+      pending.stateKey === stateKey) {
+    return flushPendingSnapshot(session, pending);
+  }
   const request = MMDelivery.stateRequestFor(
     body,
     config.botAPIURL,
@@ -1293,7 +1294,9 @@ async function sanitizeOutbox() {
 }
 
 function createHeartbeatAlarm() {
-  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: HEARTBEAT_MS / 60_000 });
+  chrome.alarms.create(HEARTBEAT_ALARM, {
+    periodInMinutes: Math.max(0.5, HEARTBEAT_MS / 60_000)
+  });
 }
 
 function createUpdateAlarm() {

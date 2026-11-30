@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"whatsappBot/bothealth"
 	"whatsappBot/config"
 	"whatsappBot/meetmonitor"
 	"whatsappBot/meetreminder"
@@ -41,6 +42,7 @@ type Server struct {
 	now           func() time.Time
 	limiter       *fixedWindowLimiter
 	attendanceOTP *attendanceOTPAuth
+	botHealth     *bothealth.Store
 }
 
 type Option func(*Server)
@@ -85,6 +87,12 @@ func WithAttendanceOTP(
 			server.config.AttendanceSessionSecret,
 			server.now,
 		)
+	}
+}
+
+func WithBotHealth(store *bothealth.Store) Option {
+	return func(server *Server) {
+		server.botHealth = store
 	}
 }
 

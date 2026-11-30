@@ -352,6 +352,10 @@ downtime blank and uncounted; activity resumes on the same person's row after
 monitoring returns. Media history starts when this schema is deployed because
 older snapshots did not retain state transitions.
 
+The dashboard refreshes every five seconds, in step with the bot and Meet
+monitor heartbeats. Green Bot and Meet monitor lights mean their latest
+heartbeat is at most 15 seconds old; a red light means it is stale.
+
 Every mapped member can sign in with their WhatsApp number and receives a
 six-digit code from the bot in a private chat. Codes expire after 10 minutes,
 are single-use, allow at most five attempts, and are rate-limited per number.

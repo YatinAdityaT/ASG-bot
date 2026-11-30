@@ -4,6 +4,9 @@
   const storageKey = 'attendance-theme';
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const allowedThemes = new Set(['auto', 'light', 'dark']);
+  const themeOrder = ['auto', 'light', 'dark'];
+  const themeIcons = { auto: '🖥️', light: '☀️', dark: '🌙' };
+  const themeNames = { auto: 'System', light: 'Light', dark: 'Dark' };
   let preference = 'auto';
   try {
     preference = localStorage.getItem(storageKey) || 'auto';
@@ -42,8 +45,9 @@
       themeColor.content = resolvedTheme() === 'dark' ? '#0b1220' : '#f4f7fb';
     }
     updateFavicon(resolvedTheme());
-    document.querySelectorAll('[data-theme-select]').forEach(select => {
-      select.value = preference;
+    document.querySelectorAll('[data-theme-toggle]').forEach(button => {
+      button.querySelector('span').textContent = themeIcons[preference];
+      button.setAttribute('aria-label', `Theme: ${themeNames[preference]}`);
     });
   };
 
@@ -51,9 +55,10 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     applyTheme();
-    document.querySelectorAll('[data-theme-select]').forEach(select => {
-      select.addEventListener('change', () => {
-        preference = allowedThemes.has(select.value) ? select.value : 'auto';
+    document.querySelectorAll('[data-theme-toggle]').forEach(button => {
+      button.addEventListener('click', () => {
+        const current = themeOrder.indexOf(preference);
+        preference = themeOrder[(current + 1) % themeOrder.length];
         try {
           localStorage.setItem(storageKey, preference);
         } catch {

@@ -10,6 +10,8 @@
     spans: [],
     media: [],
     generatedAt: new Date(),
+    botHeartbeatAt: null,
+    monitorHeartbeatAt: null,
     person: ''
   };
   if (!views.includes(state.view)) state.view = 'week';
@@ -19,6 +21,8 @@
   const label = document.getElementById('period-label');
   const status = document.getElementById('refresh-status');
   const personFilter = document.getElementById('person-filter');
+  const botHeartbeat = document.getElementById('bot-heartbeat');
+  const monitorHeartbeat = document.getElementById('monitor-heartbeat');
 
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -85,6 +89,26 @@
     const hours = Math.floor(minutes / 60);
     const remainder = minutes % 60;
     return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+  };
+
+  const renderHeartbeat = (node, label, heartbeatAt) => {
+    const timestamp = heartbeatAt ? new Date(heartbeatAt) : null;
+    const age = timestamp && Number.isFinite(timestamp.getTime())
+      ? Math.max(0, state.generatedAt - timestamp)
+      : Number.POSITIVE_INFINITY;
+    const heartbeatState = !timestamp
+      ? 'unknown'
+      : age <= 15_000 ? 'healthy' : 'stale';
+    node.className = `heartbeat-light ${heartbeatState}`;
+    node.querySelector('span').textContent = label;
+    node.title = timestamp
+      ? `Last heartbeat ${Math.round(age / 1000)}s ago`
+      : 'No heartbeat received';
+  };
+
+  const renderHeartbeats = () => {
+    renderHeartbeat(botHeartbeat, 'Bot', state.botHeartbeatAt);
+    renderHeartbeat(monitorHeartbeat, 'Meet monitor', state.monitorHeartbeatAt);
   };
 
   const spanEnd = span => span.leftAt ? new Date(span.leftAt) : state.generatedAt;
@@ -387,8 +411,11 @@
       state.spans = data.spans || [];
       state.media = data.media || [];
       state.generatedAt = new Date(data.generatedAt);
+      state.botHeartbeatAt = data.botHeartbeatAt;
+      state.monitorHeartbeatAt = data.monitorHeartbeatAt;
       updatePersonFilter();
       status.textContent = `Updated ${timeLabel.format(state.generatedAt)}`;
+      renderHeartbeats();
       render();
     } catch (error) {
       status.textContent = error.message;
@@ -424,5 +451,5 @@
   });
 
   load();
-  setInterval(load, 60_000);
+  setInterval(load, 5_000);
 })();

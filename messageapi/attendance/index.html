@@ -18,14 +18,9 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <label class="theme-control">
-        <span>Theme</span>
-        <select data-theme-select aria-label="Color theme">
-          <option value="auto">Auto</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+      <button class="theme-toggle" type="button" data-theme-toggle title="Theme" aria-label="Theme: System">
+        <span aria-hidden="true">🖥️</span>
+      </button>
       <form method="post" action="/attendance/logout">
         <button class="quiet" type="submit">Sign out</button>
       </form>
@@ -61,7 +56,17 @@
           <option value="">Everyone</option>
         </select>
       </label>
-      <p id="refresh-status" class="muted" role="status">Loading attendance…</p>
+      <div class="live-status">
+        <div class="heartbeat-lights" aria-label="Live service status">
+          <span id="bot-heartbeat" class="heartbeat-light unknown">
+            <i aria-hidden="true"></i><span>Bot</span>
+          </span>
+          <span id="monitor-heartbeat" class="heartbeat-light unknown">
+            <i aria-hidden="true"></i><span>Meet monitor</span>
+          </span>
+        </div>
+        <p id="refresh-status" class="muted" role="status">Loading attendance…</p>
+      </div>
     </section>
 
     <section class="legend" aria-label="Timeline legend">

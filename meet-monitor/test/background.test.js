@@ -413,7 +413,7 @@ test('a restarted content script starts a new silent server baseline', async () 
   assert.equal(harness.stateBodies()[1].sequence, 1);
 });
 
-test('unchanged observations do not send until the heartbeat', async () => {
+test('unchanged observations send a heartbeat every five seconds', async () => {
   const harness = await createHarness([202, 202], null, {
     sessionData: { monitorSession: null }
   });
@@ -422,8 +422,12 @@ test('unchanged observations do not send until the heartbeat', async () => {
   await harness.sendObservation(7, roster('Alex'));
   assert.equal(harness.stateRequests().length, 1);
 
-  harness.listeners.alarm({ name: 'meet-state-heartbeat' });
-  await waitFor(() => harness.stateRequests().length === 2);
+  harness.advance(4_999);
+  await harness.sendObservation(7, roster('Alex'));
+  assert.equal(harness.stateRequests().length, 1);
+  harness.advance(1);
+  await harness.sendObservation(7, roster('Alex'));
+  assert.equal(harness.stateRequests().length, 2);
   assert.equal(harness.stateBodies()[1].sequence, 2);
 });
 

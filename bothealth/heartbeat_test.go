@@ -28,6 +28,16 @@ func TestStoreDistinguishesGracefulAndUnexpectedRuns(t *testing.T) {
 	if err := store.Heartbeat(context.Background(), lastBeat); err != nil {
 		t.Fatal(err)
 	}
+	current, err := store.Current(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current == nil ||
+		!current.StartedAt.Equal(firstStart) ||
+		!current.LastHeartbeatAt.Equal(lastBeat) ||
+		current.StoppedGracefully {
+		t.Fatalf("current run = %#v", current)
+	}
 
 	previous, err = store.Begin(context.Background(), firstStart.Add(10*time.Minute))
 	if err != nil {
@@ -106,6 +116,13 @@ func TestRunnerQueuesStartupAndPeriodicHeartbeat(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("runner did not stop")
+	}
+}
+
+func TestRunnerDefaultsToFiveSecondLocalHeartbeat(t *testing.T) {
+	runner := NewRunner(newTestStore(t), nil)
+	if runner.localInterval != 5*time.Second {
+		t.Fatalf("local heartbeat interval = %v", runner.localInterval)
 	}
 }
 
