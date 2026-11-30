@@ -110,7 +110,7 @@ type runtimeDependencies struct {
 	newToneManager   func(utils.MessageSender) (toneResponder, error)
 	newOutboundStore func(*sql.DB, string) *outbound.Store
 	recoverSending   func(context.Context, *outbound.Store) (int64, error)
-	startAPI         func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error
+	startAPI         func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error
 	startScheduler   func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service) <-chan struct{}
 	renderQR         func(string)
 }
@@ -196,10 +196,11 @@ func defaultRuntimeDependencies() runtimeDependencies {
 		recoverSending: func(ctx context.Context, store *outbound.Store) (int64, error) {
 			return store.RecoverSending(ctx)
 		},
-		startAPI: func(ctx context.Context, cfg config.Config, store *outbound.Store, service *meetmonitor.Service, reminders *meetreminder.Service) <-chan error {
+		startAPI: func(ctx context.Context, cfg config.Config, database *sql.DB, sender utils.MessageSender, lids store.LIDStore, outboundStore *outbound.Store, service *meetmonitor.Service, reminders *meetreminder.Service) <-chan error {
 			options := []messageapi.Option{
 				messageapi.WithMeetService(service),
 				messageapi.WithMeetReminders(reminders),
+				messageapi.WithAttendanceOTP(database, sender, lids),
 			}
 			if os.Getenv("ASG_BOT_RUNTIME_MODE") == "phone-bot" {
 				settings, err := relay.Load(relay.RoleTermux, cfg.APIToken)
@@ -214,7 +215,7 @@ func defaultRuntimeDependencies() runtimeDependencies {
 					messageapi.WithAdditionalBearerToken(settings.BearerToken()),
 				)
 			}
-			return messageapi.New(cfg, store, time.Now, options...).Start(ctx)
+			return messageapi.New(cfg, outboundStore, time.Now, options...).Start(ctx)
 		},
 		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, outboundStore *outbound.Store, reminderStore *meetreminder.Store, monitor *meetmonitor.Service) <-chan struct{} {
 			registry := scheduler.NewRegistry(database, outboundStore)
@@ -343,7 +344,16 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 		var apiCtx context.Context
 		apiCtx, apiCancel = context.WithCancel(context.WithoutCancel(ctx))
 		defer apiCancel()
-		apiDone = deps.startAPI(apiCtx, cfg, outboundStore, monitorService, meetReminderService)
+		apiDone = deps.startAPI(
+			apiCtx,
+			cfg,
+			database,
+			client,
+			device.LIDs,
+			outboundStore,
+			monitorService,
+			meetReminderService,
+		)
 		select {
 		case err, ok := <-apiDone:
 			apiCancel()

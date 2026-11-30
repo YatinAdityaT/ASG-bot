@@ -63,8 +63,6 @@ stable group IDs live in the ignored local file. Copy `config.example.json` to
 | `ASG_BOT_MEET_NOTIFICATION_GROUP` | No | Destination for every Meet-originated event and message. Defaults to the first allowed group other than the Accountability group. |
 | `ASG_BOT_API_ALLOWED_ORIGINS` | No | Comma-separated exact `chrome-extension://<extension-id>` origins. Empty denies browser cross-origin requests while allowing clients that send no `Origin`, such as curl. |
 | `ASG_BOT_ATTENDANCE_ENABLED` | No | Enables the private dashboard at `/attendance/`. Requires the API and defaults to `false`. |
-| `ASG_BOT_ATTENDANCE_EMAIL` | When attendance enabled | Lowercase login email for the initial dashboard administrator. |
-| `ASG_BOT_ATTENDANCE_PASSWORD_HASH` | When attendance enabled | Bcrypt password hash. Store only the hash, never the plaintext password. |
 | `ASG_BOT_ATTENDANCE_SESSION_SECRET` | When attendance enabled | Random session-signing secret containing at least 32 characters. |
 
 Whitespace around comma-separated entries is removed, but empty entries are
@@ -76,9 +74,9 @@ Meet notification group. The Accountability group receives no Meet reflection.
 The JSON file accepts the equivalent keys `adminNumbers`, `allowedGroups`,
 `accountabilityGroup`, `dbPath`, `logLevel`, `apiEnabled`, `apiAddr`,
 `meetCode`, `apiToken`, `apiTargetGroup`, `meetNotificationGroup`, and
-`apiAllowedOrigins`, `attendanceEnabled`, `attendanceEmail`,
-`attendancePasswordHash`, and `attendanceSessionSecret`. Unknown keys are
-rejected to catch configuration typos.
+`apiAllowedOrigins`, `attendanceEnabled`, and `attendanceSessionSecret`.
+The legacy `attendanceEmail` and `attendancePasswordHash` keys are accepted but
+ignored. Unknown keys are rejected to catch configuration typos.
 
 Example for the current PowerShell session:
 
@@ -346,15 +344,18 @@ marks monitor outages as unknown gaps instead of claiming that someone left.
 The browser API never returns WhatsApp JIDs, phone numbers, or Google
 participant IDs.
 
-The dashboard has its own email/password login and a signed, secure session
-cookie; the bearer token used by the Meet extension is not exposed to the
-browser. Put these values only in the private runtime configuration:
+Every mapped member can sign in with their WhatsApp number and receives a
+six-digit code from the bot in a private chat. Codes expire after 10 minutes,
+are single-use, allow at most five attempts, and are rate-limited per number.
+Complete phone numbers and codes are stored only as keyed hashes; the challenge
+retains a masked phone hint for the verification screen. A signed, secure
+session cookie grants access to the full group dashboard; the bearer token
+used by the Meet extension is not exposed to the browser. Put the signing
+secret only in the private runtime configuration:
 
 ```json
 {
   "attendanceEnabled": true,
-  "attendanceEmail": "admin@example.com",
-  "attendancePasswordHash": "$2a$...",
   "attendanceSessionSecret": "at-least-32-random-characters"
 }
 ```

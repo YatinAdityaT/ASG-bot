@@ -25,6 +25,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"outbound_jobs",
 		"meet_monitor_state",
 		"attendance_spans",
+		"attendance_login_challenges",
 		"reminder_deliveries",
 		"idx_remind_at",
 		"idx_reminders_requester_chat",
@@ -34,6 +35,8 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"idx_outbound_jobs_status",
 		"idx_attendance_spans_range",
 		"idx_attendance_spans_participant",
+		"idx_attendance_login_phone_created",
+		"idx_attendance_login_expiry",
 	} {
 		var found string
 		err := conn.QueryRow(

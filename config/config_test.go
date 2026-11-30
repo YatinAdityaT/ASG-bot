@@ -405,11 +405,7 @@ func TestLoadValidAttendanceConfig(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsInvalidAttendanceConfig(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("private password"), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestLoadRejectsShortAttendanceSessionSecret(t *testing.T) {
 	valid := map[string]string{
 		"ASG_BOT_ADMIN_NUMBERS":             "111",
 		"ASG_BOT_ALLOWED_GROUPS":            "123@g.us",
@@ -419,28 +415,15 @@ func TestLoadRejectsInvalidAttendanceConfig(t *testing.T) {
 		"ASG_BOT_API_TARGET_GROUP":          "123@g.us",
 		"ASG_BOT_ATTENDANCE_ENABLED":        "true",
 		"ASG_BOT_ATTENDANCE_EMAIL":          "owner@example.com",
-		"ASG_BOT_ATTENDANCE_PASSWORD_HASH":  string(hash),
+		"ASG_BOT_ATTENDANCE_PASSWORD_HASH":  "legacy-value-is-accepted",
 		"ASG_BOT_ATTENDANCE_SESSION_SECRET": "01234567890123456789012345678901",
 	}
-	tests := []struct {
-		name  string
-		key   string
-		value string
-	}{
-		{"email", "ASG_BOT_ATTENDANCE_EMAIL", "not-an-email"},
-		{"password hash", "ASG_BOT_ATTENDANCE_PASSWORD_HASH", "$2-invalid"},
-		{"session secret", "ASG_BOT_ATTENDANCE_SESSION_SECRET", "short"},
+	env := make(map[string]string, len(valid))
+	for key, value := range valid {
+		env[key] = value
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			env := make(map[string]string, len(valid))
-			for key, value := range valid {
-				env[key] = value
-			}
-			env[test.key] = test.value
-			if _, err := Load(func(key string) string { return env[key] }); err == nil {
-				t.Fatal("Load() error = nil, want invalid attendance configuration")
-			}
-		})
+	env["ASG_BOT_ATTENDANCE_SESSION_SECRET"] = "short"
+	if _, err := Load(func(key string) string { return env[key] }); err == nil {
+		t.Fatal("Load() error = nil, want invalid attendance configuration")
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,17 +19,68 @@ import (
 	"whatsappBot/messageapi"
 	"whatsappBot/outbound"
 
-	"golang.org/x/crypto/bcrypt"
+	"go.mau.fi/whatsmeow"
+	waProto "go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 )
 
-const attendancePassword = "private-test-password"
+var otpPattern = regexp.MustCompile(`\b([0-9]{6})\b`)
+
+type attendanceSender struct {
+	mu       sync.Mutex
+	messages []string
+	to       []types.JID
+}
+
+func (sender *attendanceSender) SendMessage(
+	_ context.Context,
+	to types.JID,
+	message *waProto.Message,
+	_ ...whatsmeow.SendRequestExtra,
+) (whatsmeow.SendResponse, error) {
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	sender.to = append(sender.to, to)
+	sender.messages = append(sender.messages, message.GetConversation())
+	return whatsmeow.SendResponse{}, nil
+}
+
+func (sender *attendanceSender) code(t *testing.T) string {
+	t.Helper()
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	if len(sender.messages) == 0 {
+		t.Fatal("no OTP was sent")
+	}
+	match := otpPattern.FindStringSubmatch(sender.messages[len(sender.messages)-1])
+	if len(match) != 2 {
+		t.Fatalf("OTP message = %q", sender.messages[len(sender.messages)-1])
+	}
+	return match[1]
+}
+
+func (sender *attendanceSender) count() int {
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	return len(sender.messages)
+}
+
+func (sender *attendanceSender) lastDestination(t *testing.T) types.JID {
+	t.Helper()
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	if len(sender.to) == 0 {
+		t.Fatal("no OTP destination was recorded")
+	}
+	return sender.to[len(sender.to)-1]
+}
 
 func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 	server, _ := newFixture(t, func() time.Time { return fixedNow })
 	response := request(t, server.Handler(), http.MethodGet, "/attendance/", nil, nil)
 	assertError(t, response, http.StatusNotFound, "not_found")
 
-	server, _, _ = newAttendanceFixture(t)
+	server, _, _, _ = newAttendanceFixture(t)
 	response = request(t, server.Handler(), http.MethodGet, "/attendance/", nil, nil)
 	if response.Code != http.StatusSeeOther ||
 		response.Header().Get("Location") != "/attendance/login" {
@@ -44,7 +97,7 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 }
 
 func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
-	server, current, participantID := newAttendanceFixture(t)
+	server, current, participantID, sender := newAttendanceFixture(t)
 	handler := server.Handler()
 
 	invalid := request(
@@ -53,30 +106,49 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		http.MethodPost,
 		"/attendance/login",
 		strings.NewReader(url.Values{
-			"email":    {"owner@example.com"},
-			"password": {"wrong"},
+			"phone": {"not-a-phone"},
 		}.Encode()),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
 	)
 	if invalid.Code != http.StatusSeeOther ||
-		invalid.Header().Get("Location") != "/attendance/login?error=1" {
+		invalid.Header().Get("Location") != "/attendance/login?error=invalid" {
 		t.Fatalf("invalid login response = %d %#v", invalid.Code, invalid.Header())
 	}
 
-	login := request(
+	codeRequest := request(
 		t,
 		handler,
 		http.MethodPost,
 		"/attendance/login",
 		strings.NewReader(url.Values{
-			"email":    {"OWNER@example.com"},
-			"password": {attendancePassword},
+			"phone": {"+91 99999 99999"},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	verifyLocation := codeRequest.Header().Get("Location")
+	if codeRequest.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(verifyLocation, "/attendance/verify?challenge=") {
+		t.Fatalf("code response = %d %#v", codeRequest.Code, codeRequest.Header())
+	}
+	if destination := sender.lastDestination(t); destination.String() !=
+		"919999999999@s.whatsapp.net" {
+		t.Fatalf("OTP destination = %s", destination)
+	}
+	challengeID := requestChallenge(t, verifyLocation)
+	login := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/verify",
+		strings.NewReader(url.Values{
+			"challenge": {challengeID},
+			"code":      {sender.code(t)},
 		}.Encode()),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
 	)
 	if login.Code != http.StatusSeeOther ||
 		login.Header().Get("Location") != "/attendance/" {
-		t.Fatalf("login response = %d %#v", login.Code, login.Header())
+		t.Fatalf("verification response = %d %#v", login.Code, login.Header())
 	}
 	cookies := login.Result().Cookies()
 	if len(cookies) != 1 {
@@ -170,9 +242,60 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 	assertError(t, response, http.StatusUnauthorized, "unauthorized")
 }
 
+func TestAttendanceLoginDoesNotEnumerateMembersAndRejectsCrossSiteForms(t *testing.T) {
+	server, current, _, sender := newAttendanceFixture(t)
+	handler := server.Handler()
+
+	mapped := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=%2B919999999999"),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	if mapped.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(mapped.Header().Get("Location"), "/attendance/verify?challenge=") {
+		t.Fatalf("mapped response = %d %#v", mapped.Code, mapped.Header())
+	}
+	if sender.count() != 1 {
+		t.Fatalf("mapped OTP messages = %d", sender.count())
+	}
+
+	*current = current.Add(time.Minute)
+	unknown := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=%2B918888888888"),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	if unknown.Code != mapped.Code ||
+		!strings.HasPrefix(unknown.Header().Get("Location"), "/attendance/verify?challenge=") {
+		t.Fatalf("unknown response = %d %#v", unknown.Code, unknown.Header())
+	}
+	if sender.count() != 1 {
+		t.Fatalf("unknown number caused a message; count = %d", sender.count())
+	}
+
+	crossSite := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=%2B919999999999"),
+		map[string]string{
+			"Content-Type": "application/x-www-form-urlencoded",
+			"Origin":       "https://attacker.example",
+		},
+	)
+	assertError(t, crossSite, http.StatusForbidden, "origin_forbidden")
+}
+
 func newAttendanceFixture(
 	t *testing.T,
-) (*messageapi.Server, *time.Time, string) {
+) (*messageapi.Server, *time.Time, string, *attendanceSender) {
 	t.Helper()
 	_, database, err := appdb.SetupDB(
 		context.Background(),
@@ -187,20 +310,11 @@ func newAttendanceFixture(
 		}
 	})
 
-	hash, err := bcrypt.GenerateFromPassword(
-		[]byte(attendancePassword),
-		bcrypt.MinCost,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg := config.Config{
 		APIAddr:                 "127.0.0.1:0",
 		APIToken:                apiToken,
 		APITargetGroup:          targetGroup,
 		AttendanceEnabled:       true,
-		AttendanceEmail:         "owner@example.com",
-		AttendancePasswordHash:  string(hash),
 		AttendanceSessionSecret: "01234567890123456789012345678901",
 	}
 	current := fixedNow
@@ -256,25 +370,65 @@ func newAttendanceFixture(
 	if _, err := meet.Process(context.Background(), snapshot); err != nil {
 		t.Fatal(err)
 	}
+	sender := &attendanceSender{}
 	return messageapi.New(
 		cfg,
 		jobs,
 		now,
 		messageapi.WithMeetService(meet),
-	), &current, participantID
+		messageapi.WithAttendanceOTP(database, sender, nil),
+	), &current, participantID, sender
+}
+
+func attendanceLogin(
+	t *testing.T,
+	handler http.Handler,
+	sender *attendanceSender,
+) *http.Cookie {
+	t.Helper()
+	codeRequest := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader("phone=%2B919999999999"),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	challengeID := requestChallenge(t, codeRequest.Header().Get("Location"))
+	verify := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/verify",
+		strings.NewReader(url.Values{
+			"challenge": {challengeID},
+			"code":      {sender.code(t)},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	cookies := verify.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login cookies = %#v", cookies)
+	}
+	return cookies[0]
+}
+
+func requestChallenge(t *testing.T, location string) string {
+	t.Helper()
+	parsed, err := url.Parse(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	challengeID := parsed.Query().Get("challenge")
+	if challengeID == "" {
+		t.Fatalf("verification location = %q", location)
+	}
+	return challengeID
 }
 
 func TestAttendanceJSONDoesNotGainUnexpectedPrivateFields(t *testing.T) {
-	server, _, _ := newAttendanceFixture(t)
-	login := request(
-		t,
-		server.Handler(),
-		http.MethodPost,
-		"/attendance/login",
-		strings.NewReader("email=owner%40example.com&password="+attendancePassword),
-		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-	)
-	cookie := login.Result().Cookies()[0]
+	server, _, _, sender := newAttendanceFixture(t)
+	cookie := attendanceLogin(t, server.Handler(), sender)
 	query := url.Values{
 		"from": {fixedNow.Add(-time.Minute).Format(time.RFC3339)},
 		"to":   {fixedNow.Add(time.Hour).Format(time.RFC3339)},

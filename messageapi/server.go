@@ -2,6 +2,7 @@ package messageapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,9 @@ import (
 	"whatsappBot/meetmonitor"
 	"whatsappBot/meetreminder"
 	"whatsappBot/outbound"
+	"whatsappBot/utils"
+
+	waStore "go.mau.fi/whatsmeow/store"
 )
 
 const (
@@ -28,14 +32,15 @@ const (
 )
 
 type Server struct {
-	config       config.Config
-	store        *outbound.Store
-	presenceJobs meetmonitor.JobCreator
-	meet         *meetmonitor.Service
-	reminders    *meetreminder.Service
-	bearerTokens []string
-	now          func() time.Time
-	limiter      *fixedWindowLimiter
+	config        config.Config
+	store         *outbound.Store
+	presenceJobs  meetmonitor.JobCreator
+	meet          *meetmonitor.Service
+	reminders     *meetreminder.Service
+	bearerTokens  []string
+	now           func() time.Time
+	limiter       *fixedWindowLimiter
+	attendanceOTP *attendanceOTPAuth
 }
 
 type Option func(*Server)
@@ -60,6 +65,26 @@ func WithAdditionalBearerToken(token string) Option {
 		if strings.TrimSpace(token) != "" {
 			server.bearerTokens = append(server.bearerTokens, token)
 		}
+	}
+}
+
+func WithAttendanceOTP(
+	database *sql.DB,
+	sender utils.MessageSender,
+	lids waStore.LIDStore,
+) Option {
+	return func(server *Server) {
+		if database == nil || sender == nil ||
+			strings.TrimSpace(server.config.AttendanceSessionSecret) == "" {
+			return
+		}
+		server.attendanceOTP = newAttendanceOTPAuth(
+			database,
+			lids,
+			sender,
+			server.config.AttendanceSessionSecret,
+			server.now,
+		)
 	}
 }
 

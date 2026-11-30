@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/mail"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -239,13 +236,6 @@ func Load(getenv func(string) string) (Config, error) {
 			"ASG_BOT_ATTENDANCE_SESSION_SECRET",
 			fileValues.AttendanceSessionSecret,
 		))
-		address, emailErr := mail.ParseAddress(cfg.AttendanceEmail)
-		if emailErr != nil || address.Address != cfg.AttendanceEmail {
-			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_EMAIL must be an email address")
-		}
-		if _, err := bcrypt.Cost([]byte(cfg.AttendancePasswordHash)); err != nil {
-			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_PASSWORD_HASH must be a bcrypt hash")
-		}
 		if utf8.RuneCountInString(cfg.AttendanceSessionSecret) < 32 {
 			return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_SESSION_SECRET must contain at least 32 characters")
 		}

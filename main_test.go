@@ -321,7 +321,7 @@ func TestRunWithAPIDisabledPreservesReminderOnlyStartup(t *testing.T) {
 			t.Error("outbound store created while API disabled")
 			return nil
 		},
-		startAPI: func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+		startAPI: func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 			t.Error("API started while disabled")
 			return nil
 		},
@@ -378,7 +378,7 @@ func TestRunEnabledAPIStartsAfterAuthenticationAndRecovery(t *testing.T) {
 			events <- "recover"
 			return 1, nil
 		},
-		startAPI: func(ctx context.Context, _ config.Config, _ *outbound.Store, service *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
+		startAPI: func(ctx context.Context, _ config.Config, _ *sql.DB, _ utils.MessageSender, _ store.LIDStore, _ *outbound.Store, service *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
 			if !client.IsConnected() {
 				t.Error("API started before WhatsApp authentication")
 			}
@@ -449,7 +449,7 @@ func TestRunEnabledAPIUsesSameMonitorServiceForCommands(t *testing.T) {
 	schedulerDone := make(chan struct{})
 
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(_ context.Context, _ config.Config, _ *outbound.Store, service *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
+	deps.startAPI = func(_ context.Context, _ config.Config, _ *sql.DB, _ utils.MessageSender, _ store.LIDStore, _ *outbound.Store, service *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
 		apiStarted <- service
 		return apiDone
 	}
@@ -499,7 +499,7 @@ func TestRunRejectsConnectedClientThatIsNotLoggedIn(t *testing.T) {
 	apiStarted := false
 	schedulerStarted := false
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		apiStarted = true
 		done := make(chan error, 1)
 		done <- errors.New("API must not start")
@@ -537,7 +537,7 @@ func TestRunStartsComponentsAfterLoggedInEvent(t *testing.T) {
 	schedulerDone := make(chan struct{})
 	schedulerStarted := make(chan struct{})
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		if !client.IsLoggedIn() {
 			t.Error("API started before login")
 		}
@@ -582,7 +582,7 @@ func TestRunFreshPairStartsComponentsAfterLoggedInEvent(t *testing.T) {
 	schedulerDone := make(chan struct{})
 	schedulerStarted := make(chan struct{})
 	deps := enabledRuntimeDependencies(database, nil, client)
-	deps.startAPI = func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		return apiDone
 	}
 	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service) <-chan struct{} {
@@ -620,7 +620,7 @@ func TestRunContextCancellationWhileWaitingForLoginStartsNoComponents(t *testing
 	apiStarted := false
 	schedulerStarted := false
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		apiStarted = true
 		return nil
 	}
@@ -659,7 +659,7 @@ func TestRunCancelsAPIBeforeSchedulerAndCleanup(t *testing.T) {
 	var schedulerCtx context.Context
 
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(apiCtx context.Context, _ config.Config, _ *outbound.Store, _ *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
+	deps.startAPI = func(apiCtx context.Context, _ config.Config, _ *sql.DB, _ utils.MessageSender, _ store.LIDStore, _ *outbound.Store, _ *meetmonitor.Service, _ *meetreminder.Service) <-chan error {
 		done := make(chan error, 1)
 		go func() {
 			<-apiCtx.Done()
@@ -717,7 +717,7 @@ func TestRunAPIStartupFailureCleansUpWithoutStartingScheduler(t *testing.T) {
 	client := &fakeLifecycleClient{}
 	want := errors.New("bind failed")
 	deps := enabledRuntimeDependencies(database, &deviceID, client)
-	deps.startAPI = func(context.Context, config.Config, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
+	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		done := make(chan error, 1)
 		done <- want
 		close(done)

@@ -9,25 +9,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"whatsappBot/meetmonitor"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
-	attendanceCookieName = "asg_attendance"
-	attendanceSessionTTL = 12 * time.Hour
+	attendanceCookieName   = "asg_attendance"
+	attendanceSessionTTL   = 12 * time.Hour
+	attendanceMaxFormBytes = 4 * 1024
 )
 
 //go:embed attendance/*
 var attendanceAssets embed.FS
 
 type attendanceSession struct {
-	Email     string `json:"email"`
+	PersonID  int64  `json:"sub"`
+	Username  string `json:"username"`
+	Name      string `json:"name"`
 	ExpiresAt int64  `json:"expiresAt"`
 }
 
@@ -50,7 +54,8 @@ type attendanceResponse struct {
 
 func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.Request) {
 	setAttendanceSecurityHeaders(writer)
-	if !server.config.AttendanceEnabled || server.meet == nil {
+	if !server.config.AttendanceEnabled || server.meet == nil ||
+		server.attendanceOTP == nil {
 		writeError(writer, http.StatusNotFound, "not_found", "not found")
 		return
 	}
@@ -69,6 +74,15 @@ func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.
 			server.attendanceLoginPage(writer, request)
 		case http.MethodPost:
 			server.attendanceLogin(writer, request)
+		default:
+			methodNotAllowed(writer, http.MethodGet, http.MethodPost)
+		}
+	case "/attendance/verify":
+		switch request.Method {
+		case http.MethodGet:
+			server.attendanceVerifyPage(writer, request)
+		case http.MethodPost:
+			server.attendanceVerify(writer, request)
 		default:
 			methodNotAllowed(writer, http.MethodGet, http.MethodPost)
 		}
@@ -125,47 +139,149 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 		return
 	}
 	errorMessage := ""
-	if request.URL.Query().Get("error") == "1" {
-		errorMessage = `<p class="error" role="alert">That email or password was not accepted.</p>`
+	switch request.URL.Query().Get("error") {
+	case "invalid":
+		errorMessage = `<p class="error" role="alert">Enter a valid phone number, including the country code.</p>`
+	case "rate":
+		errorMessage = `<p class="error" role="alert">Too many code requests. Please wait before trying again.</p>`
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprintf(writer, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Attendance login</title>
+<title>Sign in · Focused attendance</title>
 <link rel="stylesheet" href="/attendance/assets/styles.css"></head>
 <body class="login-page"><main class="login-card">
+<div class="login-mark" aria-hidden="true">F</div>
 <p class="eyebrow">Focused accountability</p>
-<h1>Attendance</h1><p class="muted">Sign in to view private attendance records.</p>
+<h1>See how we show up</h1>
+<p class="muted">Use the WhatsApp number mapped to your group profile. We’ll send the code privately.</p>
 %s
 <form method="post" action="/attendance/login">
-<label>Email<input name="email" type="email" autocomplete="username" required></label>
-<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-<button type="submit">Sign in</button>
-</form></main></body></html>`, errorMessage)
+<label>WhatsApp number
+<input name="phone" type="tel" inputmode="tel" autocomplete="tel"
+placeholder="+91 98765 43210" maxlength="24" required autofocus></label>
+<button type="submit">Send login code</button>
+</form>
+<p class="privacy-note">🔒 Your phone number is only used to find your private WhatsApp chat.</p>
+</main></body></html>`, errorMessage)
 }
 
 func (server *Server) attendanceLogin(writer http.ResponseWriter, request *http.Request) {
-	request.Body = http.MaxBytesReader(writer, request.Body, 8*1024)
+	if !attendanceSameOrigin(request) {
+		writeError(writer, http.StatusForbidden, "origin_forbidden", "origin not allowed")
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, attendanceMaxFormBytes)
 	if err := request.ParseForm(); err != nil {
-		http.Redirect(writer, request, "/attendance/login?error=1", http.StatusSeeOther)
+		http.Redirect(writer, request, "/attendance/login?error=invalid", http.StatusSeeOther)
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(request.FormValue("email")))
-	password := request.FormValue("password")
-	emailMatches := hmac.Equal([]byte(email), []byte(server.config.AttendanceEmail))
-	passwordMatches := bcrypt.CompareHashAndPassword(
-		[]byte(server.config.AttendancePasswordHash),
-		[]byte(password),
-	) == nil
-	if !emailMatches || !passwordMatches {
-		http.Redirect(writer, request, "/attendance/login?error=1", http.StatusSeeOther)
+	challenge, err := server.attendanceOTP.issue(
+		request.Context(),
+		request.FormValue("phone"),
+	)
+	if errors.Is(err, errAttendanceOTPInvalid) {
+		http.Redirect(writer, request, "/attendance/login?error=invalid", http.StatusSeeOther)
 		return
 	}
+	if errors.Is(err, errAttendanceOTPRateLimited) {
+		http.Redirect(writer, request, "/attendance/login?error=rate", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		log.Printf("request attendance login code: %v", err)
+		http.Redirect(writer, request, "/attendance/login?error=invalid", http.StatusSeeOther)
+		return
+	}
+	if err := server.attendanceOTP.send(request.Context(), challenge); err != nil {
+		log.Printf("deliver attendance login code: %v", err)
+	}
+	http.Redirect(
+		writer,
+		request,
+		"/attendance/verify?challenge="+url.QueryEscape(challenge.ID),
+		http.StatusSeeOther,
+	)
+}
 
+func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *http.Request) {
+	if server.validAttendanceSession(request) {
+		http.Redirect(writer, request, "/attendance/", http.StatusSeeOther)
+		return
+	}
+	challengeID := strings.TrimSpace(request.URL.Query().Get("challenge"))
+	maskedPhone, err := server.attendanceOTP.challengeInfo(
+		request.Context(),
+		challengeID,
+	)
+	if err != nil {
+		http.Redirect(writer, request, "/attendance/login?error=invalid", http.StatusSeeOther)
+		return
+	}
+	errorMessage := ""
+	if request.URL.Query().Get("error") == "invalid" {
+		errorMessage = `<p class="error" role="alert">That code is incorrect or has expired.</p>`
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(writer, `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enter your code · Focused attendance</title>
+<link rel="stylesheet" href="/attendance/assets/styles.css"></head>
+<body class="login-page"><main class="login-card">
+<a class="back-link" href="/attendance/login">← Use another number</a>
+<div class="login-mark" aria-hidden="true">F</div>
+<p class="eyebrow">Check WhatsApp</p>
+<h1>Enter your code</h1>
+<p class="muted">If <strong>%s</strong> belongs to a mapped member, a private six-digit code is on its way.</p>
+%s
+<form method="post" action="/attendance/verify">
+<input type="hidden" name="challenge" value="%s">
+<label>Six-digit code
+<input class="otp-input" name="code" type="text" inputmode="numeric"
+autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
+placeholder="000000" required autofocus></label>
+<button type="submit">Open attendance</button>
+</form>
+<p class="privacy-note">The code expires in 10 minutes.</p>
+</main></body></html>`,
+		template.HTMLEscapeString(maskedPhone),
+		errorMessage,
+		template.HTMLEscapeString(challengeID),
+	)
+}
+
+func (server *Server) attendanceVerify(writer http.ResponseWriter, request *http.Request) {
+	if !attendanceSameOrigin(request) {
+		writeError(writer, http.StatusForbidden, "origin_forbidden", "origin not allowed")
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, attendanceMaxFormBytes)
+	if err := request.ParseForm(); err != nil {
+		http.Redirect(writer, request, "/attendance/login", http.StatusSeeOther)
+		return
+	}
+	challengeID := strings.TrimSpace(request.FormValue("challenge"))
+	person, err := server.attendanceOTP.verify(
+		request.Context(),
+		challengeID,
+		request.FormValue("code"),
+	)
+	if err != nil {
+		http.Redirect(
+			writer,
+			request,
+			"/attendance/verify?challenge="+url.QueryEscape(challengeID)+"&error=invalid",
+			http.StatusSeeOther,
+		)
+		return
+	}
 	expiresAt := server.now().UTC().Add(attendanceSessionTTL)
 	value, err := server.signAttendanceSession(attendanceSession{
-		Email:     email,
+		PersonID:  person.ID,
+		Username:  person.Username,
+		Name:      person.CanonicalName,
 		ExpiresAt: expiresAt.Unix(),
 	})
 	if err != nil {
@@ -233,13 +349,27 @@ func (server *Server) validAttendanceSession(request *http.Request) bool {
 	var session attendanceSession
 	if json.Unmarshal(payload, &session) != nil ||
 		session.ExpiresAt <= server.now().UTC().Unix() ||
-		!hmac.Equal(
-			[]byte(strings.ToLower(session.Email)),
-			[]byte(server.config.AttendanceEmail),
-		) {
+		session.PersonID <= 0 ||
+		strings.TrimSpace(session.Username) == "" {
 		return false
 	}
 	return true
+}
+
+func attendanceSameOrigin(request *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(request.Header.Get("Sec-Fetch-Site"))) {
+	case "cross-site":
+		return false
+	}
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host != request.Host {
+		return false
+	}
+	return parsed.Scheme == "https" || parsed.Scheme == "http"
 }
 
 func (server *Server) requireAttendanceSession(

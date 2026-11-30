@@ -93,6 +93,24 @@ var createAttendanceSpansTable = `
 	CREATE INDEX IF NOT EXISTS idx_attendance_spans_participant
 		ON attendance_spans(meeting_code, normalized_name, joined_at);`
 
+var createAttendanceLoginChallengesTable = `
+	CREATE TABLE IF NOT EXISTS attendance_login_challenges (
+		id TEXT PRIMARY KEY,
+		person_id INTEGER,
+		phone_hash TEXT NOT NULL,
+		code_hash TEXT NOT NULL,
+		masked_phone TEXT NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		expires_at INTEGER NOT NULL,
+		consumed_at INTEGER,
+		created_at INTEGER NOT NULL,
+		FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_attendance_login_phone_created
+		ON attendance_login_challenges(phone_hash, created_at);
+	CREATE INDEX IF NOT EXISTS idx_attendance_login_expiry
+		ON attendance_login_challenges(expires_at);`
+
 var createIdentityTables = `
 	CREATE TABLE IF NOT EXISTS people (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,6 +233,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create identity schema: %w", err)
+	}
+	if _, err = database.ExecContext(ctx, createAttendanceLoginChallengesTable); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create attendance login schema: %w", err)
 	}
 
 	_, err = database.ExecContext(ctx, createMeetRemindersTable)
