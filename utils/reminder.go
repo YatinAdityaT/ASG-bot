@@ -25,6 +25,9 @@ type ReminderRequest struct {
 
 var reminderClauseBoundaryPattern = regexp.MustCompile(`(?i)\band\b`)
 var relativeTimeStartPattern = regexp.MustCompile(`(?i)\bin\s+(?:an?|one|\d+)\b`)
+var afterRelativeTimePattern = regexp.MustCompile(
+	`(?i)\bafter\s+((?:an?|one|\d+)\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?))\b`,
+)
 var mentionBodyBoundaryPattern = regexp.MustCompile(`(?i)\s+(?:to|about)\s+`)
 var dottedClockPattern = regexp.MustCompile(`(?i)\b((?:[01]?\d)|(?:2[0-3]))\.([0-5]\d)(\s*(?:a\.?m\.?|p\.?m\.?))?\b`)
 
@@ -47,6 +50,7 @@ func ParseReminder(
 	if commandText == "" {
 		return request, fmt.Errorf("reminder is missing time and body")
 	}
+	commandText = afterRelativeTimePattern.ReplaceAllString(commandText, `in $1`)
 	commandText = dottedClockPattern.ReplaceAllString(commandText, `$1:$2${3}`)
 	var err error
 	commandText, request.Recurrence, err = extractRecurrenceClause(commandText)
@@ -170,6 +174,7 @@ func FormatReminderDelivery(
 }
 
 func ParseFutureTime(input string, now time.Time) (time.Time, error) {
+	input = afterRelativeTimePattern.ReplaceAllString(input, `in $1`)
 	input = strings.TrimSpace(dottedClockPattern.ReplaceAllString(input, `$1:$2${3}`))
 	if input == "" {
 		return time.Time{}, fmt.Errorf("time is missing")

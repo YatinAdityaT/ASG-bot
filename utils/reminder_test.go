@@ -53,6 +53,13 @@ func TestParseReminderSupportedSyntaxes(t *testing.T) {
 			wantAt:     time.Date(2026, time.October, 26, 10, 30, 0, 0, time.Local),
 		},
 		{
+			name:       "relative time using after",
+			input:      `/remind me to join call after 3 hours`,
+			wantTarget: requester,
+			wantBody:   "join call",
+			wantAt:     time.Date(2026, time.October, 26, 13, 0, 0, 0, time.Local),
+		},
+		{
 			name:       "implicit self quoted",
 			input:      `/remind in 30 minutes "stretch"`,
 			wantTarget: requester,

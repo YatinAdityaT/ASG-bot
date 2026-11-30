@@ -53,4 +53,27 @@ func TestCreateFromMeetStoresRecurringSeries(t *testing.T) {
 		result.Reminder.Recurrence.Label() != "every day" {
 		t.Fatalf("result = %#v", result)
 	}
+
+	sourceKeys := []string{"meet-after-1", "meet-after-2"}
+	for index, command := range []string{
+		"/remind me to join call after 3 hours",
+		"/remind yatin to join call after 3 hours",
+	} {
+		result, err = service.CreateFromMeet(ctx, meetreminder.CommandRequest{
+			SourceKey:      sourceKeys[index],
+			MeetingCode:    "jpy-ymgz-tdo",
+			SenderMeetName: "Yatin T",
+			Text:           command,
+			WhatsAppChatID: "123@g.us",
+		})
+		if err != nil {
+			t.Fatalf("%q: %v", command, err)
+		}
+		if !result.Created ||
+			result.Reminder.Target.ID != person.ID ||
+			result.Reminder.Body != "join call" ||
+			!result.Reminder.RemindAt.Equal(now.Add(3*time.Hour)) {
+			t.Fatalf("%q result = %#v", command, result)
+		}
+	}
 }
