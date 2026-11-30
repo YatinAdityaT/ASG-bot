@@ -12,7 +12,7 @@
   const seenChats = new Set();
   const recentLeaveAnnouncements = new Map();
   const MAX = 2000;
-  const ROSTER_PROBE_INTERVAL_MS = 15_000;
+  const ROSTER_PROBE_INTERVAL_MS = 5_000;
   const ROSTER_PROBE_SETTLE_MS = 1_000;
   let confirmationTimer = null;
   let confirmationGeneration = 0;
