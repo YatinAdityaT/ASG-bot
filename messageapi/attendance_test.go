@@ -108,7 +108,8 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		!strings.Contains(
 			response.Body.String(),
 			"<title>ADHD Support Group Accountability call attendance</title>",
-		) {
+		) ||
+		!strings.Contains(response.Body.String(), `class="login-mark" aria-hidden="true">🧠</div>`) {
 		t.Fatalf("attendance login title response = %d", response.Code)
 	}
 	response = request(t, server.Handler(), http.MethodGet, "/attendance/assets/app.js", nil, nil)
@@ -199,6 +200,7 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 			page.Body.String(),
 			"<title>ADHD Support Group Accountability call attendance</title>",
 		) ||
+		!strings.Contains(page.Body.String(), `class="brand-mark" aria-hidden="true">🧠</div>`) ||
 		!strings.Contains(page.Body.String(), "Dashed end: monitor stopped") {
 		t.Fatalf("themed attendance page = %d %q", page.Code, page.Body.String())
 	}

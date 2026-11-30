@@ -179,7 +179,7 @@ func (server *Server) attendanceLoginPage(writer http.ResponseWriter, request *h
 </select>
 </label>
 <main class="login-card">
-<div class="login-mark" aria-hidden="true">F</div>
+<div class="login-mark" aria-hidden="true">🧠</div>
 <p class="eyebrow">Focused accountability</p>
 <h1>See how we show up</h1>
 <p class="muted">Use the WhatsApp number mapped to your group profile. We’ll send the code privately.</p>
@@ -269,7 +269,7 @@ func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *
 </label>
 <main class="login-card">
 <a class="back-link" href="/attendance/login">← Use another number</a>
-<div class="login-mark" aria-hidden="true">F</div>
+<div class="login-mark" aria-hidden="true">🧠</div>
 <p class="eyebrow">Check WhatsApp</p>
 <h1>Enter your code</h1>
 <p class="muted">If <strong>%s</strong> belongs to a mapped member, a private six-digit code is on its way.</p>
