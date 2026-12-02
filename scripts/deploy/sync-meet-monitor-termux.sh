@@ -62,13 +62,24 @@ json_boolean() {
 api_enabled="$(json_boolean apiEnabled)"
 api_addr="$(json_string apiAddr)"
 api_token="$(json_string apiToken)"
-config_hash="$(sha256sum "$config_path" | cut -d' ' -f1)"
-if [[ -n "${ASG_BOT_SOURCE_COMMIT:-}" ]]; then
-    source_commit="$ASG_BOT_SOURCE_COMMIT"
-else
-    source_commit="$(git -C "$deploy_root" rev-parse HEAD)"
-fi
-source_id="$source_commit:$config_hash"
+extension_hash="$(
+    cd "$deploy_root"
+    while IFS= read -r -d '' path; do
+        sha256sum "$path"
+    done < <(
+        git ls-files -z \
+            meet-monitor/src \
+            meet-monitor/manifest.json \
+            meet-monitor/manifest.mobile.json
+    )
+)" || exit 1
+extension_hash="$(printf '%s' "$extension_hash" | sha256sum | cut -d' ' -f1)"
+api_config_hash="$(
+    printf '%s\0%s\0%s' "$api_enabled" "$api_addr" "$api_token" |
+        sha256sum |
+        cut -d' ' -f1
+)"
+source_id="$extension_hash:$api_config_hash"
 
 sync_bundle() {
     local bundle_destination="$1"

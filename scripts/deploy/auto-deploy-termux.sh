@@ -186,6 +186,19 @@ stop_headless_monitor() {
     rm -f "$headless_runner_pid_path"
 }
 
+sync_and_refresh_headless_monitor() {
+    local before="" after=""
+    [[ -f "$headless_root/extension/.source-id" ]] &&
+        before="$(tr -d '[:space:]' <"$headless_root/extension/.source-id")"
+    sync_mobile_extension
+    [[ -f "$headless_root/extension/.source-id" ]] &&
+        after="$(tr -d '[:space:]' <"$headless_root/extension/.source-id")"
+    if [[ "$before" != "$after" ]] && headless_monitor_is_running; then
+        stop_headless_monitor
+        log "restarting headless Meet monitor for extension/config changes"
+    fi
+}
+
 manage_headless_monitor() {
     local target="$1"
     local supervisor="$deploy_root/scripts/deploy/supervise-headless-meet-termux.sh"
@@ -342,7 +355,7 @@ deployed_config_hash=""
     deployed_config_hash="$(tr -d '[:space:]' <"$deployed_config_hash_path")"
 
 if [[ "$deployed_commit" == "$remote_commit" && -x "$current_binary" ]]; then
-    sync_mobile_extension
+    sync_and_refresh_headless_monitor
     manage_headless_monitor "$active_monitor_target"
     manage_attendance_tunnel "$active_target"
     if [[ "$active_target" != "termux" ]]; then
@@ -422,12 +435,7 @@ if ! git -C "$deploy_root" merge --ff-only origin/master >>"$deploy_log" 2>&1; t
     exit 1
 fi
 
-if [[ "$active_monitor_target" == "termux" ]] &&
-    headless_monitor_is_running; then
-    stop_headless_monitor
-    log "restarting headless Meet monitor for deployed changes"
-fi
-sync_mobile_extension
+sync_and_refresh_headless_monitor
 manage_headless_monitor "$active_monitor_target"
 manage_attendance_tunnel "$active_target"
 stop_bot

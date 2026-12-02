@@ -77,7 +77,7 @@ func (s *Service) Process(ctx context.Context, snapshot Snapshot) (Result, error
 	joinedAt := participantJoinTimes(
 		normalized.Participants,
 		previous.JoinedAt,
-		isOnline(now, previous.LastHeartbeatAt),
+		true,
 		now,
 	)
 

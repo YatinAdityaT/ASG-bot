@@ -286,7 +286,7 @@ func TestServiceTracksCameraAndMicrophoneStateDurations(t *testing.T) {
 	assertMediaSpan(4, "camera", "off", now.Add(90*time.Second), env.now)
 }
 
-func TestServiceLeavesMonitorDowntimeOutOfAttendance(t *testing.T) {
+func TestServiceStitchesPresentParticipantsAcrossMonitorRestart(t *testing.T) {
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	env := newServiceEnvironment(t, now)
 	snapshot := validSnapshot(now)
@@ -316,17 +316,26 @@ func TestServiceLeavesMonitorDowntimeOutOfAttendance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(spans) != 2 {
-		t.Fatalf("attendance spans = %#v, want spans on both sides of downtime", spans)
+	if len(spans) != 1 ||
+		!spans[0].JoinedAt.Equal(now) ||
+		spans[0].LeftAt != nil {
+		t.Fatalf("stitched attendance span = %#v", spans)
 	}
-	if !spans[0].JoinedAt.Equal(now) ||
-		spans[0].LeftAt == nil ||
-		!spans[0].LeftAt.Equal(now.Add(30*time.Second)) ||
-		spans[0].EndReason != "monitor_gap" {
-		t.Fatalf("pre-downtime span = %#v", spans[0])
+	media, err := env.service.AttendanceMedia(
+		context.Background(),
+		now.Add(-time.Second),
+		env.now.Add(time.Second),
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !spans[1].JoinedAt.Equal(env.now) || spans[1].LeftAt != nil {
-		t.Fatalf("post-downtime span = %#v", spans[1])
+	if len(media) != 2 {
+		t.Fatalf("stitched media spans = %#v", media)
+	}
+	for _, span := range media {
+		if !span.StartedAt.Equal(now) || span.EndedAt != nil {
+			t.Fatalf("stitched media span = %#v", span)
+		}
 	}
 }
 
