@@ -195,7 +195,7 @@ func (s *Store) DueActions(ctx context.Context, now time.Time) ([]Action, error)
 func (s *Store) ensureOccurrences(ctx context.Context, now time.Time) error {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, timezone, weekday, local_start_minutes,
-			preparation_minutes
+			preparation_minutes, followup_minutes
 		FROM accountability_routines
 		WHERE active = 1
 	`)
@@ -203,8 +203,8 @@ func (s *Store) ensureOccurrences(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("query active accountability routines: %w", err)
 	}
 	type schedule struct {
-		id, weekday, startMinutes, prepMinutes int
-		timezone                               string
+		id, weekday, startMinutes, prepMinutes, followupMinutes int
+		timezone                                                string
 	}
 	var schedules []schedule
 	for rows.Next() {
@@ -212,6 +212,7 @@ func (s *Store) ensureOccurrences(ctx context.Context, now time.Time) error {
 		if err := rows.Scan(
 			&item.id, &item.timezone, &item.weekday,
 			&item.startMinutes, &item.prepMinutes,
+			&item.followupMinutes,
 		); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan accountability routine schedule: %w", err)
@@ -234,6 +235,12 @@ func (s *Store) ensureOccurrences(ctx context.Context, now time.Time) error {
 		)
 		preparationAt := start.Add(-time.Duration(item.prepMinutes) * time.Minute)
 		if now.Before(preparationAt) {
+			continue
+		}
+		latestMissedStartPrompt := start.Add(
+			2 * time.Duration(item.followupMinutes) * time.Minute,
+		)
+		if now.After(latestMissedStartPrompt) {
 			continue
 		}
 		phase := PhasePreparation

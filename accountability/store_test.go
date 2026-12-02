@@ -129,6 +129,48 @@ func TestSkipRequiresReasonWithoutConsumingPrompt(t *testing.T) {
 	}
 }
 
+func TestRoutineDoesNotCatchUpAfterMissedStartWindow(t *testing.T) {
+	ctx := context.Background()
+	_, database, err := appdb.SetupDB(
+		ctx, filepath.Join(t.TempDir(), "accountability.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	ownerID := insertPerson(
+		t, database, "yatin", "Yatin", "owner@s.whatsapp.net",
+	)
+	store := NewStore(database)
+	now := time.Date(2026, 12, 2, 8, 30, 0, 0, time.UTC) // 2:00 PM IST
+	store.now = func() time.Time { return now }
+	if _, err := store.UpsertRoutine(ctx, Routine{
+		ChatID:             "fitness@g.us",
+		OwnerPersonID:      ownerID,
+		Name:               "Walk to office",
+		Weekday:            time.Wednesday,
+		LocalStartMinutes:  8*60 + 30,
+		Timezone:           "Asia/Kolkata",
+		PreparationMinutes: 30,
+		FollowupMinutes:    15,
+		DurationMinutes:    60,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if actions := due(t, store, ctx, now); len(actions) != 0 {
+		t.Fatalf("late routine actions = %#v, want none", actions)
+	}
+	var occurrences int
+	if err := database.QueryRow(
+		"SELECT COUNT(*) FROM accountability_occurrences",
+	).Scan(&occurrences); err != nil {
+		t.Fatal(err)
+	}
+	if occurrences != 0 {
+		t.Fatalf("late routine occurrences = %d, want 0", occurrences)
+	}
+}
+
 func testStartAction(t *testing.T) (*Store, context.Context, Action) {
 	t.Helper()
 	ctx := context.Background()
