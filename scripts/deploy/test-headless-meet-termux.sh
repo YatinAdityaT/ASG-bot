@@ -79,6 +79,44 @@ assert (root / "mobile" / ".source-id").read_text()
 assert (root / "headless" / ".source-id").read_text()
 PY
 
+initial_source_id="$(tr -d '[:space:]' <"$temporary/headless/.source-id")"
+python - "$temporary/config.local.json" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+config = json.loads(path.read_text())
+config["logLevel"] = "DEBUG"
+path.write_text(json.dumps(config))
+PY
+ASG_BOT_SOURCE_COMMIT="different-bot-only-commit" \
+    bash "$script_dir/sync-meet-monitor-termux.sh" \
+    --deploy-root "$deploy_root" \
+    --state-root "$temporary" \
+    --destination "$temporary/mobile" \
+    --headless-destination "$temporary/headless"
+[[ "$(tr -d '[:space:]' <"$temporary/headless/.source-id")" == \
+    "$initial_source_id" ]]
+
+python - "$temporary/config.local.json" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+config = json.loads(path.read_text())
+config["apiToken"] = "abcdef0123456789abcdef0123456789"
+path.write_text(json.dumps(config))
+PY
+bash "$script_dir/sync-meet-monitor-termux.sh" \
+    --deploy-root "$deploy_root" \
+    --state-root "$temporary" \
+    --destination "$temporary/mobile" \
+    --headless-destination "$temporary/headless"
+[[ "$(tr -d '[:space:]' <"$temporary/headless/.source-id")" != \
+    "$initial_source_id" ]]
+
 mkdir -p "$temporary/headless-meet/extension"
 cp -R "$temporary/headless/." "$temporary/headless-meet/extension/"
 touch "$temporary/headless-meet/installed"
