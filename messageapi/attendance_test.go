@@ -115,6 +115,7 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		) ||
 		!strings.Contains(response.Body.String(), "<p class=\"eyebrow\">ADHD Support Group</p>") ||
 		!strings.Contains(response.Body.String(), "<h1>Accountability call attendance</h1>") ||
+		!strings.Contains(response.Body.String(), "Remember this device for 30 days") ||
 		strings.Contains(response.Body.String(), "See how we show up") ||
 		!strings.Contains(response.Body.String(), `class="login-mark" aria-hidden="true">🧠</div>`) {
 		t.Fatalf("attendance login title response = %d", response.Code)
@@ -191,7 +192,8 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 	cookie := cookies[0]
 	if !cookie.HttpOnly || !cookie.Secure ||
 		cookie.SameSite != http.SameSiteLaxMode ||
-		cookie.Path != "/attendance" {
+		cookie.Path != "/attendance" ||
+		cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
 		t.Fatalf("session cookie = %#v", cookie)
 	}
 
@@ -322,6 +324,60 @@ func TestAttendanceLoginSessionAndPrivateAPI(t *testing.T) {
 		map[string]string{"Cookie": cookie.Name + "=" + cookie.Value},
 	)
 	assertError(t, response, http.StatusUnauthorized, "unauthorized")
+}
+
+func TestAttendanceRememberDevicePersistsSessionForThirtyDays(t *testing.T) {
+	server, _, _, sender := newAttendanceFixture(t)
+	handler := server.Handler()
+	codeRequest := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/login",
+		strings.NewReader(url.Values{
+			"phone":    {"+91 99999 99999"},
+			"remember": {"1"},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	verifyLocation := codeRequest.Header().Get("Location")
+	if codeRequest.Code != http.StatusSeeOther ||
+		!strings.Contains(verifyLocation, "&remember=1") {
+		t.Fatalf("remember redirect = %d %q", codeRequest.Code, verifyLocation)
+	}
+	verifyPage := request(
+		t, handler, http.MethodGet, verifyLocation, nil, nil,
+	)
+	if verifyPage.Code != http.StatusOK ||
+		!strings.Contains(
+			verifyPage.Body.String(),
+			`<input type="hidden" name="remember" value="1">`,
+		) {
+		t.Fatalf("remember verify page = %d %q", verifyPage.Code, verifyPage.Body.String())
+	}
+	challengeID := requestChallenge(t, verifyLocation)
+	login := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/verify",
+		strings.NewReader(url.Values{
+			"challenge": {challengeID},
+			"code":      {sender.code(t)},
+			"remember":  {"1"},
+		}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("remember cookies = %#v", cookies)
+	}
+	cookie := cookies[0]
+	const thirtyDays = 30 * 24 * 60 * 60
+	if cookie.MaxAge != thirtyDays ||
+		!cookie.Expires.Equal(fixedNow.Add(30*24*time.Hour)) {
+		t.Fatalf("remember cookie = %#v", cookie)
+	}
 }
 
 func TestAttendanceLoginDoesNotEnumerateMembersAndRejectsCrossSiteForms(t *testing.T) {

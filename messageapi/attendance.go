@@ -23,6 +23,7 @@ import (
 const (
 	attendanceCookieName   = "asg_attendance"
 	attendanceSessionTTL   = 12 * time.Hour
+	attendanceRememberTTL  = 30 * 24 * time.Hour
 	attendanceMaxFormBytes = 4 * 1024
 )
 
@@ -186,6 +187,10 @@ data-theme-toggle title="Theme" aria-label="Theme: System">
 <label>WhatsApp number
 <input name="phone" type="tel" inputmode="tel" autocomplete="tel"
 placeholder="+91 98765 43210" maxlength="24" required autofocus></label>
+<label class="remember-device">
+<input name="remember" type="checkbox" value="1">
+<span>Remember this device for 30 days</span>
+</label>
 <button type="submit">Send login code</button>
 </form>
 <p class="privacy-note"><span aria-hidden="true">●</span> Your number is only used to find your private WhatsApp chat.</p>
@@ -222,12 +227,11 @@ func (server *Server) attendanceLogin(writer http.ResponseWriter, request *http.
 	if err := server.attendanceOTP.send(request.Context(), challenge); err != nil {
 		log.Printf("deliver attendance login code: %v", err)
 	}
-	http.Redirect(
-		writer,
-		request,
-		"/attendance/verify?challenge="+url.QueryEscape(challenge.ID),
-		http.StatusSeeOther,
-	)
+	verifyURL := "/attendance/verify?challenge=" + url.QueryEscape(challenge.ID)
+	if attendanceRememberRequested(request.FormValue("remember")) {
+		verifyURL += "&remember=1"
+	}
+	http.Redirect(writer, request, verifyURL, http.StatusSeeOther)
 }
 
 func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *http.Request) {
@@ -247,6 +251,10 @@ func (server *Server) attendanceVerifyPage(writer http.ResponseWriter, request *
 	errorMessage := ""
 	if request.URL.Query().Get("error") == "invalid" {
 		errorMessage = `<p class="error" role="alert">That code is incorrect or has expired.</p>`
+	}
+	rememberField := ""
+	if attendanceRememberRequested(request.URL.Query().Get("remember")) {
+		rememberField = `<input type="hidden" name="remember" value="1">`
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprintf(writer, `<!doctype html>
@@ -270,6 +278,7 @@ data-theme-toggle title="Theme" aria-label="Theme: System">
 %s
 <form method="post" action="/attendance/verify">
 <input type="hidden" name="challenge" value="%s">
+%s
 <label>Six-digit code
 <input class="otp-input" name="code" type="text" inputmode="numeric"
 autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
@@ -281,6 +290,7 @@ placeholder="000000" required autofocus></label>
 		template.HTMLEscapeString(maskedPhone),
 		errorMessage,
 		template.HTMLEscapeString(challengeID),
+		rememberField,
 	)
 }
 
@@ -301,15 +311,25 @@ func (server *Server) attendanceVerify(writer http.ResponseWriter, request *http
 		request.FormValue("code"),
 	)
 	if err != nil {
+		verifyURL := "/attendance/verify?challenge=" +
+			url.QueryEscape(challengeID) + "&error=invalid"
+		if attendanceRememberRequested(request.FormValue("remember")) {
+			verifyURL += "&remember=1"
+		}
 		http.Redirect(
 			writer,
 			request,
-			"/attendance/verify?challenge="+url.QueryEscape(challengeID)+"&error=invalid",
+			verifyURL,
 			http.StatusSeeOther,
 		)
 		return
 	}
-	expiresAt := server.now().UTC().Add(attendanceSessionTTL)
+	remember := attendanceRememberRequested(request.FormValue("remember"))
+	sessionTTL := attendanceSessionTTL
+	if remember {
+		sessionTTL = attendanceRememberTTL
+	}
+	expiresAt := server.now().UTC().Add(sessionTTL)
 	value, err := server.signAttendanceSession(attendanceSession{
 		PersonID:  person.ID,
 		Username:  person.Username,
@@ -320,17 +340,29 @@ func (server *Server) attendanceVerify(writer http.ResponseWriter, request *http
 		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	http.SetCookie(writer, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     attendanceCookieName,
 		Value:    value,
 		Path:     "/attendance",
-		Expires:  expiresAt,
-		MaxAge:   int(attendanceSessionTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+	if remember {
+		cookie.Expires = expiresAt
+		cookie.MaxAge = int(sessionTTL.Seconds())
+	}
+	http.SetCookie(writer, cookie)
 	http.Redirect(writer, request, "/attendance/", http.StatusSeeOther)
+}
+
+func attendanceRememberRequested(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func clearAttendanceCookie(writer http.ResponseWriter) {

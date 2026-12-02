@@ -486,6 +486,20 @@ select:focus, input:focus { border-color: var(--accent); }
   border-color: var(--accent);
   outline: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
 }
+.login-card .remember-device {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  color: var(--muted);
+  font-size: .86rem;
+  cursor: pointer;
+}
+.login-card .remember-device input {
+  width: 1.05rem;
+  min-height: 1.05rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .login-card button {
   min-height: 3.25rem;
   margin-top: .3rem;
