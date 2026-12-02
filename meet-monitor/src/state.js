@@ -30,6 +30,7 @@
           for (const [staleId, stale] of this.roster) {
             if (now.has(staleId) || stale.name !== name) continue;
             this.roster.delete(staleId);
+            this.candidates.delete(`${staleId}:name`);
             this.candidates.delete(`${staleId}:cam`);
             this.candidates.delete(`${staleId}:mic`);
           }
@@ -39,23 +40,30 @@
           continue;
         }
 
-        this.roster.set(id, {
+        const observed = {
           ...cur,
+          name: String(cur.name || '').trim() || prev.name
+        };
+        this.roster.set(id, {
+          ...observed,
           name: prev.name,
           cam: prev.cam,
           mic: prev.mic
         });
 
-        for (const field of ['cam', 'mic']) {
+        for (const field of ['name', 'cam', 'mic']) {
           const key = `${id}:${field}`;
-          if (cur[field] === prev[field]) {
+          if (observed[field] === prev[field]) {
             this.candidates.delete(key);
             continue;
           }
 
           const candidate = this.candidates.get(key);
-          if (!candidate || candidate.value !== cur[field]) {
-            this.candidates.set(key, { value: cur[field], since: observedAt });
+          if (!candidate || candidate.value !== observed[field]) {
+            this.candidates.set(key, {
+              value: observed[field],
+              since: observedAt
+            });
             continue;
           }
           if (observedAt - candidate.since < this.stabilityMs) continue;
@@ -63,6 +71,7 @@
           const confirmed = { ...this.roster.get(id), [field]: candidate.value };
           this.roster.set(id, confirmed);
           this.candidates.delete(key);
+          if (field === 'name') continue;
           const type = field === 'cam'
             ? (candidate.value ? 'cam_on' : 'cam_off')
             : (candidate.value === 'muted' ? 'mic_muted' : 'mic_unmuted');
@@ -86,6 +95,7 @@
       if (!cur) return null;
       this.roster.delete(id);
       this.departed.add(id);
+      this.candidates.delete(`${id}:name`);
       this.candidates.delete(`${id}:cam`);
       this.candidates.delete(`${id}:mic`);
       return { type: 'leave', id, cur };

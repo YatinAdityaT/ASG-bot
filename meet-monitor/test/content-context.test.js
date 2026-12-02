@@ -231,12 +231,16 @@ function createHarness(options = {}) {
         selfState: () => ({ mic: 'off', cam: 'off' })
       },
       MMParticipantTracker: FakeTracker,
-      MMLeftParticipantName: () => null
+      MMLeftParticipantName: () => null,
+      MMMeetCall: { isInCall: () => true }
     },
     document: {
       body: { appendChild() {} },
       querySelectorAll: () => [],
-      createElement: () => ({ style: {} })
+      getElementById: () => null,
+      createElement: () => ({ style: {} }),
+      addEventListener() {},
+      removeEventListener() {}
     },
     Date: class extends Date {
       static now() {
@@ -353,7 +357,8 @@ function createBehaviorHarness(options = {}) {
     window: {
       MMSelectors: selectors,
       MMParticipantTracker: ParticipantTracker,
-      MMLeftParticipantName: () => null
+      MMLeftParticipantName: () => null,
+      MMMeetCall: { isInCall: () => true }
     },
     document: {
       body: { appendChild() {} },
@@ -362,7 +367,10 @@ function createBehaviorHarness(options = {}) {
         if (selector === '.chat') return chat ? [chatGroup] : [];
         return [];
       },
-      createElement: () => ({ style: {} })
+      getElementById: () => null,
+      createElement: () => ({ style: {} }),
+      addEventListener() {},
+      removeEventListener() {}
     },
     Date: class extends Date {
       static now() {

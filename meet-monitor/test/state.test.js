@@ -51,17 +51,30 @@ test('an explicit Meet leave signal removes the participant once', () => {
   assert.deepEqual(tracker.update(new Map([['alex', alex]])).map(e => e.type), ['join']);
 });
 
-test('a different observed name neither renames nor replaces the established name', () => {
-  const tracker = new ParticipantTracker();
+test('a reused participant ID adopts a stable new name without join or leave events', () => {
+  const tracker = new ParticipantTracker(2000);
+  const alex = { name: 'Alex', cam: false, mic: 'muted' };
+  const prakhar = { ...alex, name: 'Prakhar Sinha' };
+
+  tracker.update(new Map([['alex', alex]]), 0);
+  assert.deepEqual(tracker.update(new Map([['alex', prakhar]]), 100), []);
+  assert.equal(tracker.roster.get('alex').name, 'Alex');
+  assert.equal(tracker.nextDeadline(), 2100);
+
+  assert.deepEqual(tracker.update(new Map([['alex', prakhar]]), 2100), []);
+  assert.equal(tracker.roster.get('alex').name, 'Prakhar Sinha');
+  assert.equal(tracker.nextDeadline(), null);
+});
+
+test('a transient wrong name does not replace the established name', () => {
+  const tracker = new ParticipantTracker(2000);
   const alex = { name: 'Alex', cam: false, mic: 'muted' };
 
   tracker.update(new Map([['alex', alex]]), 0);
-
-  assert.deepEqual(
-    tracker.update(new Map([['alex', { ...alex, name: 'Wrong name' }]]), 1),
-    []
-  );
+  tracker.update(new Map([['alex', { ...alex, name: 'Wrong name' }]]), 100);
+  assert.deepEqual(tracker.update(new Map([['alex', alex]]), 500), []);
   assert.equal(tracker.roster.get('alex').name, 'Alex');
+  assert.equal(tracker.nextDeadline(), null);
 });
 
 test('existing participants refresh self and host metadata without changing confirmed identity or media', () => {
@@ -233,12 +246,15 @@ test('content scans use timestamps and replace stale confirmation timers', () =>
       selfState: () => ({ mic: 'off', cam: 'off' })
     },
     MMParticipantTracker: FakeTracker,
-    MMLeftParticipantName: () => null
+    MMLeftParticipantName: () => null,
+    MMMeetCall: { isInCall: () => true }
   };
   const document = {
     body: { appendChild() {} },
     querySelectorAll: () => [],
-    createElement: () => ({ style: {} })
+    createElement: () => ({ style: {} }),
+    addEventListener() {},
+    removeEventListener() {}
   };
   const context = {
     window,
@@ -273,7 +289,7 @@ test('content scans use timestamps and replace stale confirmation timers', () =>
   const source = fs.readFileSync(path.join(__dirname, '../src/content.js'), 'utf8');
   vm.runInNewContext(source, context);
 
-  assert.deepEqual(calls.constructor, [2000]);
+  assert.deepEqual(calls.constructor, [2000, 2000]);
   assert.deepEqual(calls.observedAt, [10_000]);
   assert.equal(timers[0].delay, 2000);
 
