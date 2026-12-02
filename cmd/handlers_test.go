@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	appdb "whatsappBot/db"
 	"whatsappBot/identity"
 	"whatsappBot/meetmonitor"
+	"whatsappBot/profilechanges"
 
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -154,6 +156,54 @@ func TestIdentityMapListShowsDetailedMappings(t *testing.T) {
 	want := "Identity mappings (1):\n\n@aarti\nName: Aarti\nWhatsApp: 919945335823@s.whatsapp.net\nMeet: Aarti Iyer"
 	if got := sentText(t, sender); got != want {
 		t.Fatalf("reply = %q, want %q", got, want)
+	}
+}
+
+func TestProfileAdminApprovesPendingDashboardChange(t *testing.T) {
+	conn := openTestDB(t)
+	person, err := identity.NewStore(conn).Add(
+		context.Background(),
+		"alice",
+		"Alice",
+		"919999999999@s.whatsapp.net",
+		"Alice Meet",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := profilechanges.NewStore(conn).Submit(
+		context.Background(),
+		person.ID,
+		"alice_focus",
+		"Alice Focus",
+		"+91 99999 99999",
+		"Alice Meet\nAlice Focus",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeSender{}
+	manager := NewCommandManager(sender, []string{"456"}, nil)
+	command := "/profile approve " + strconv.FormatInt(change.ID, 10)
+	if err := manager.RouteMessage(
+		conn, context.Background(), messageEvent(command),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentText(t, sender); !strings.Contains(
+		got, "Approved profile change",
+	) {
+		t.Fatalf("approval reply = %q", got)
+	}
+	updated, err := identity.NewStore(conn).Get(
+		context.Background(), "alice_focus",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.CanonicalName != "Alice Focus" ||
+		len(updated.MeetAliases) != 2 {
+		t.Fatalf("updated mapping = %#v", updated)
 	}
 }
 

@@ -110,6 +110,18 @@ func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.
 		}
 		clearAttendanceCookie(writer)
 		http.Redirect(writer, request, "/attendance/login", http.StatusSeeOther)
+	case "/attendance/profile":
+		if !server.requireAttendanceSession(writer, request, false) {
+			return
+		}
+		switch request.Method {
+		case http.MethodGet:
+			server.attendanceProfilePage(writer, request)
+		case http.MethodPost:
+			server.attendanceProfileSubmit(writer, request)
+		default:
+			methodNotAllowed(writer, http.MethodGet, http.MethodPost)
+		}
 	case "/attendance/api/spans":
 		if !server.requireAttendanceSession(writer, request, true) {
 			return
@@ -389,35 +401,42 @@ func (server *Server) signAttendanceSession(session attendanceSession) (string, 
 }
 
 func (server *Server) validAttendanceSession(request *http.Request) bool {
+	_, valid := server.attendanceSessionFromRequest(request)
+	return valid
+}
+
+func (server *Server) attendanceSessionFromRequest(
+	request *http.Request,
+) (attendanceSession, bool) {
 	cookie, err := request.Cookie(attendanceCookieName)
 	if err != nil {
-		return false
+		return attendanceSession{}, false
 	}
 	parts := strings.Split(cookie.Value, ".")
 	if len(parts) != 2 {
-		return false
+		return attendanceSession{}, false
 	}
 	provided, err := hex.DecodeString(parts[1])
 	if err != nil {
-		return false
+		return attendanceSession{}, false
 	}
 	mac := hmac.New(sha256.New, []byte(server.config.AttendanceSessionSecret))
 	_, _ = mac.Write([]byte(parts[0]))
 	if !hmac.Equal(provided, mac.Sum(nil)) {
-		return false
+		return attendanceSession{}, false
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return false
+		return attendanceSession{}, false
 	}
 	var session attendanceSession
 	if json.Unmarshal(payload, &session) != nil ||
 		session.ExpiresAt <= server.now().UTC().Unix() ||
 		session.PersonID <= 0 ||
 		strings.TrimSpace(session.Username) == "" {
-		return false
+		return attendanceSession{}, false
 	}
-	return true
+	return session, true
 }
 
 func attendanceSameOrigin(request *http.Request) bool {

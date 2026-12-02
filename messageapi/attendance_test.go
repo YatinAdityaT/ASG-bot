@@ -380,6 +380,74 @@ func TestAttendanceRememberDevicePersistsSessionForThirtyDays(t *testing.T) {
 	}
 }
 
+func TestAttendanceProfileSubmitsMappingChangesForApproval(t *testing.T) {
+	server, _, _, sender := newAttendanceFixture(t)
+	handler := server.Handler()
+	cookie := attendanceLogin(t, handler, sender)
+	headers := map[string]string{
+		"Cookie": cookie.Name + "=" + cookie.Value,
+	}
+	dashboard := request(
+		t, handler, http.MethodGet, "/attendance/", nil, headers,
+	)
+	if dashboard.Code != http.StatusOK ||
+		!strings.Contains(
+			dashboard.Body.String(),
+			`href="/attendance/profile">Profile</a>`,
+		) {
+		t.Fatalf("dashboard profile link = %d %q", dashboard.Code, dashboard.Body.String())
+	}
+	profile := request(
+		t, handler, http.MethodGet, "/attendance/profile", nil, headers,
+	)
+	if profile.Code != http.StatusOK ||
+		!strings.Contains(profile.Body.String(), `value="alice"`) ||
+		!strings.Contains(profile.Body.String(), `value="Alice Canonical"`) ||
+		!strings.Contains(profile.Body.String(), `value="+919999999999"`) ||
+		!strings.Contains(profile.Body.String(), "Alice Meet") {
+		t.Fatalf("profile page = %d %q", profile.Code, profile.Body.String())
+	}
+	submitHeaders := map[string]string{
+		"Cookie":       cookie.Name + "=" + cookie.Value,
+		"Content-Type": "application/x-www-form-urlencoded",
+	}
+	submitted := request(
+		t,
+		handler,
+		http.MethodPost,
+		"/attendance/profile",
+		strings.NewReader(url.Values{
+			"username":  {"alice_focus"},
+			"name":      {"Alice Focus"},
+			"phone":     {"+91 99999 99999"},
+			"meetNames": {"Alice Meet\nAlice F"},
+		}.Encode()),
+		submitHeaders,
+	)
+	if submitted.Code != http.StatusSeeOther ||
+		submitted.Header().Get("Location") !=
+			"/attendance/profile?status=submitted" {
+		t.Fatalf(
+			"profile submit = %d %#v",
+			submitted.Code, submitted.Header(),
+		)
+	}
+	pending := request(
+		t,
+		handler,
+		http.MethodGet,
+		"/attendance/profile?status=submitted",
+		nil,
+		headers,
+	)
+	if pending.Code != http.StatusOK ||
+		!strings.Contains(pending.Body.String(), "Pending approval #1") ||
+		!strings.Contains(pending.Body.String(), "sent to the admins") ||
+		!strings.Contains(pending.Body.String(), "disabled aria-disabled") {
+		t.Fatalf("pending profile = %d %q", pending.Code, pending.Body.String())
+	}
+}
+
 func TestAttendanceLoginDoesNotEnumerateMembersAndRejectsCrossSiteForms(t *testing.T) {
 	server, current, _, sender := newAttendanceFixture(t)
 	handler := server.Handler()

@@ -159,7 +159,26 @@ var createIdentityTables = `
 		FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
 	);
 	CREATE INDEX IF NOT EXISTS idx_meet_aliases_person
-		ON meet_aliases(person_id);`
+		ON meet_aliases(person_id);
+	CREATE TABLE IF NOT EXISTS identity_change_requests (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		person_id INTEGER NOT NULL,
+		requested_username TEXT NOT NULL,
+		requested_canonical_name TEXT NOT NULL,
+		requested_whatsapp_jid TEXT NOT NULL,
+		requested_meet_aliases_json TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending'
+			CHECK (status IN ('pending', 'approved', 'rejected')),
+		submitted_at INTEGER NOT NULL,
+		reviewed_at INTEGER,
+		reviewed_by TEXT,
+		rejection_reason TEXT,
+		FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_identity_change_pending_person
+		ON identity_change_requests(person_id) WHERE status = 'pending';
+	CREATE INDEX IF NOT EXISTS idx_identity_change_status
+		ON identity_change_requests(status, submitted_at);`
 
 var createMeetRemindersTable = `
 	CREATE TABLE IF NOT EXISTS meet_reminders (

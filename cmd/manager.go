@@ -283,6 +283,14 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 	})
 
 	cm.RegisterCommand(Command{
+		Name:           "/profile",
+		Description:    "[Admin only] Lists, approves, or rejects dashboard profile changes.",
+		Regex:          regexp.MustCompile(`^/profile(?:\s+(.+))?$`),
+		Callback:       cm.handleProfileChange,
+		IsAdminCommand: true,
+	})
+
+	cm.RegisterCommand(Command{
 		Name:           "/admins",
 		Description:    "[Admin only] Lists configured bot administrators.",
 		Regex:          regexp.MustCompile(`^/admins$`),
