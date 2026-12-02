@@ -12,6 +12,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"whatsappBot/accountability"
 	"whatsappBot/bothealth"
 	"whatsappBot/cmd"
 	"whatsappBot/config"
@@ -44,6 +45,13 @@ type directMessageAuthorizer interface {
 
 type toneResponder interface {
 	MatchAndAutoRespond(context.Context, *events.Message) error
+}
+
+type accountabilityReplyRouter interface {
+	HandleAccountabilityReply(
+		context.Context,
+		*events.Message,
+	) (bool, error)
 }
 
 type lifecycleClient interface {
@@ -120,6 +128,7 @@ func eventHandler(
 	ctx context.Context,
 	commandManager messageRouter,
 	toneManager toneResponder,
+	accountabilityReplies accountabilityReplyRouter,
 	allowedGroups map[string]struct{},
 ) whatsmeow.EventHandler {
 	return func(evt interface{}) {
@@ -139,6 +148,19 @@ func eventHandler(
 			}
 			if !allowedGroup {
 				return
+			}
+			if accountabilityReplies != nil {
+				handled, err := accountabilityReplies.HandleAccountabilityReply(ctx, v)
+				if err != nil {
+					fmt.Fprintf(
+						os.Stderr,
+						"Accountability reply handling error: %v\n",
+						err,
+					)
+				}
+				if handled {
+					return
+				}
 			}
 			if err := toneManager.MatchAndAutoRespond(ctx, v); err != nil {
 				fmt.Fprintf(os.Stderr, "Tone response error: %v\n", err)
@@ -221,6 +243,9 @@ func defaultRuntimeDependencies() runtimeDependencies {
 		},
 		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, outboundStore *outbound.Store, reminderStore *meetreminder.Store, monitor *meetmonitor.Service) <-chan struct{} {
 			registry := scheduler.NewRegistry(database, outboundStore)
+			registry.AddProvider(scheduler.NewAccountabilityProvider(
+				accountability.NewStore(database),
+			))
 			if reminderStore != nil && monitor != nil {
 				registry.AddProvider(scheduler.NewMeetReminderProvider(reminderStore, monitor))
 			}
@@ -320,11 +345,17 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 		)
 	}
 	commandManager := cmd.NewCommandManager(client, cfg.AdminNumbers, cancel, commandOptions...)
+	accountabilityReplies := accountability.NewReplyHandler(
+		accountability.NewStore(database),
+		client,
+		time.Now,
+	)
 	handleEvent := eventHandler(
 		database,
 		ctx,
 		commandManager,
 		toneManager,
+		accountabilityReplies,
 		allowedGroupSet(cfg.AllowedGroups),
 	)
 	authWaiter := newAuthenticationWaiter(client)

@@ -202,6 +202,87 @@ var createReminderDeliveriesTable = `
 	CREATE INDEX IF NOT EXISTS idx_reminder_deliveries_source
 		ON reminder_deliveries(source_type, reminder_id, delivered_at);`
 
+var createAccountabilityTables = `
+	CREATE TABLE IF NOT EXISTS accountability_routines (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		chat_id TEXT NOT NULL,
+		owner_person_id INTEGER NOT NULL,
+		buddy_person_id INTEGER,
+		name TEXT NOT NULL,
+		weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+		local_start_minutes INTEGER NOT NULL CHECK (
+			local_start_minutes BETWEEN 0 AND 1439
+		),
+		timezone TEXT NOT NULL,
+		preparation_minutes INTEGER NOT NULL CHECK (preparation_minutes >= 0),
+		followup_minutes INTEGER NOT NULL CHECK (followup_minutes >= 0),
+		duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+		active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		FOREIGN KEY (owner_person_id) REFERENCES people(id) ON DELETE CASCADE,
+		FOREIGN KEY (buddy_person_id) REFERENCES people(id) ON DELETE SET NULL,
+		UNIQUE (
+			chat_id, owner_person_id, name, weekday, local_start_minutes
+		)
+	);
+	CREATE INDEX IF NOT EXISTS idx_accountability_routines_active
+		ON accountability_routines(active, weekday);
+
+	CREATE TABLE IF NOT EXISTS accountability_occurrences (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		routine_id INTEGER NOT NULL,
+		occurrence_date TEXT NOT NULL,
+		scheduled_start_at INTEGER NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending'
+			CHECK (status IN ('pending', 'started', 'completed', 'skipped')),
+		next_action TEXT NOT NULL
+			CHECK (next_action IN (
+				'preparation', 'start', 'followup', 'escalation',
+				'completion', 'none'
+			)),
+		next_action_at INTEGER,
+		started_at INTEGER,
+		completed_at INTEGER,
+		skipped_at INTEGER,
+		skip_reason TEXT,
+		preparation_sent_at INTEGER,
+		start_sent_at INTEGER,
+		followup_sent_at INTEGER,
+		escalated_at INTEGER,
+		completion_sent_at INTEGER,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		FOREIGN KEY (routine_id) REFERENCES accountability_routines(id)
+			ON DELETE CASCADE,
+		UNIQUE (routine_id, occurrence_date),
+		CHECK (status != 'skipped' OR (
+			skip_reason IS NOT NULL AND length(trim(skip_reason)) > 0
+		))
+	);
+	CREATE INDEX IF NOT EXISTS idx_accountability_occurrences_due
+		ON accountability_occurrences(next_action, next_action_at);
+
+	CREATE TABLE IF NOT EXISTS accountability_prompt_deliveries (
+		message_id TEXT PRIMARY KEY,
+		occurrence_id INTEGER NOT NULL,
+		phase TEXT NOT NULL CHECK (phase IN (
+			'preparation', 'start', 'followup', 'escalation', 'completion'
+		)),
+		chat_id TEXT NOT NULL,
+		owner_jid TEXT NOT NULL,
+		buddy_jid TEXT,
+		scheduled_for INTEGER NOT NULL,
+		delivered_at INTEGER NOT NULL,
+		acted_at INTEGER,
+		action TEXT,
+		created_at INTEGER NOT NULL,
+		FOREIGN KEY (occurrence_id) REFERENCES accountability_occurrences(id)
+			ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_accountability_deliveries_occurrence
+		ON accountability_prompt_deliveries(occurrence_id, delivered_at);`
+
 func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, error) {
 	database, err := sql.Open("sqlite", "file:"+path+"?_foreign_keys=on")
 	if err != nil {
@@ -292,6 +373,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	); err != nil {
 		database.Close()
 		return nil, nil, err
+	}
+	if _, err = database.ExecContext(ctx, createAccountabilityTables); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create accountability schema: %w", err)
 	}
 
 	return container, database, nil

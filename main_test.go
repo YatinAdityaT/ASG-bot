@@ -74,11 +74,24 @@ func (f *fakeToneResponder) count() int {
 	return f.matched
 }
 
+type fakeAccountabilityReplyRouter struct {
+	handled bool
+	calls   int
+}
+
+func (f *fakeAccountabilityReplyRouter) HandleAccountabilityReply(
+	context.Context,
+	*events.Message,
+) (bool, error) {
+	f.calls++
+	return f.handled, nil
+}
+
 func TestEventHandlerRoutesOnlyAllowedGroups(t *testing.T) {
 	router := &fakeMessageRouter{}
 	responder := &fakeToneResponder{}
 	allowed := allowedGroupSet([]string{"123@g.us"})
-	handler := eventHandler(nil, context.Background(), router, responder, allowed)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, allowed)
 
 	handler(groupMessage("999@g.us"))
 	if router.count() != 0 || responder.count() != 0 {
@@ -94,7 +107,7 @@ func TestEventHandlerRoutesOnlyAllowedGroups(t *testing.T) {
 func TestEventHandlerRoutesAdminDirectMessagesWithoutToneResponses(t *testing.T) {
 	router := &fakeMessageRouter{admins: map[string]struct{}{"456": {}}}
 	responder := &fakeToneResponder{}
-	handler := eventHandler(nil, context.Background(), router, responder, nil)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, nil)
 
 	handler(directMessage("456"))
 
@@ -106,10 +119,37 @@ func TestEventHandlerRoutesAdminDirectMessagesWithoutToneResponses(t *testing.T)
 	}
 }
 
+func TestEventHandlerDoesNotSendToneResponseAfterAccountabilityReply(t *testing.T) {
+	router := &fakeMessageRouter{}
+	responder := &fakeToneResponder{}
+	accountabilityReplies := &fakeAccountabilityReplyRouter{handled: true}
+	handler := eventHandler(
+		nil,
+		context.Background(),
+		router,
+		responder,
+		accountabilityReplies,
+		allowedGroupSet([]string{"123@g.us"}),
+	)
+
+	handler(groupMessage("123@g.us"))
+
+	if router.count() != 1 || accountabilityReplies.calls != 1 {
+		t.Fatalf(
+			"calls = router %d, accountability %d; want 1 each",
+			router.count(),
+			accountabilityReplies.calls,
+		)
+	}
+	if responder.count() != 0 {
+		t.Fatalf("tone responses = %d, want 0", responder.count())
+	}
+}
+
 func TestEventHandlerIgnoresNonAdminDirectMessages(t *testing.T) {
 	router := &fakeMessageRouter{admins: map[string]struct{}{"456": {}}}
 	responder := &fakeToneResponder{}
-	handler := eventHandler(nil, context.Background(), router, responder, nil)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, nil)
 
 	handler(directMessage("789"))
 

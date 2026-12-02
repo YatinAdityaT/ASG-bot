@@ -28,6 +28,9 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"attendance_media_spans",
 		"attendance_login_challenges",
 		"reminder_deliveries",
+		"accountability_routines",
+		"accountability_occurrences",
+		"accountability_prompt_deliveries",
 		"idx_remind_at",
 		"idx_reminders_requester_chat",
 		"idx_reminder_deliveries_source",
@@ -40,6 +43,9 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"idx_attendance_media_participant",
 		"idx_attendance_login_phone_created",
 		"idx_attendance_login_expiry",
+		"idx_accountability_routines_active",
+		"idx_accountability_occurrences_due",
+		"idx_accountability_deliveries_occurrence",
 	} {
 		var found string
 		err := conn.QueryRow(
