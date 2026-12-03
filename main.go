@@ -119,7 +119,7 @@ type runtimeDependencies struct {
 	newOutboundStore func(*sql.DB, string) *outbound.Store
 	recoverSending   func(context.Context, *outbound.Store) (int64, error)
 	startAPI         func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error
-	startScheduler   func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service) <-chan struct{}
+	startScheduler   func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{}
 	renderQR         func(string)
 }
 
@@ -241,7 +241,7 @@ func defaultRuntimeDependencies() runtimeDependencies {
 			}
 			return messageapi.New(cfg, outboundStore, time.Now, options...).Start(ctx)
 		},
-		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, outboundStore *outbound.Store, reminderStore *meetreminder.Store, monitor *meetmonitor.Service) <-chan struct{} {
+		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, outboundStore *outbound.Store, reminderStore *meetreminder.Store, monitor *meetmonitor.Service, accountabilityGroup string) <-chan struct{} {
 			registry := scheduler.NewRegistry(database, outboundStore)
 			registry.AddProvider(scheduler.NewAccountabilityProvider(
 				accountability.NewStore(database),
@@ -249,10 +249,10 @@ func defaultRuntimeDependencies() runtimeDependencies {
 			if reminderStore != nil && monitor != nil {
 				registry.AddProvider(scheduler.NewMeetReminderProvider(reminderStore, monitor))
 			}
-			if monitor != nil {
+			if monitor != nil && accountabilityGroup != "" {
 				registry.AddProvider(scheduler.NewEngagementProvider(
 					database,
-					outboundStore,
+					outbound.NewStore(database, accountabilityGroup),
 					monitor,
 				))
 			}
@@ -416,6 +416,7 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 		outboundStore,
 		meetReminderStore,
 		monitorService,
+		cfg.AccountabilityGroup,
 	)
 	var heartbeatQueue *outbound.Store
 	if cfg.APIEnabled && cfg.MeetNotificationGroup != "" {
