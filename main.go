@@ -249,6 +249,13 @@ func defaultRuntimeDependencies() runtimeDependencies {
 			if reminderStore != nil && monitor != nil {
 				registry.AddProvider(scheduler.NewMeetReminderProvider(reminderStore, monitor))
 			}
+			if monitor != nil {
+				registry.AddProvider(scheduler.NewEngagementProvider(
+					database,
+					outboundStore,
+					monitor,
+				))
+			}
 			return scheduler.NewScheduler(registry, sender, time.Second).Start(ctx)
 		},
 		renderQR: func(code string) {

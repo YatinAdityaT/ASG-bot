@@ -71,6 +71,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 	if requestedByColumnCount != 1 {
 		t.Fatalf("requested_by column count = %d, want 1", requestedByColumnCount)
 	}
+	assertColumn(t, conn, "outbound_jobs", "mentions_json")
 	for _, column := range []string{
 		"body",
 		"requester_name",

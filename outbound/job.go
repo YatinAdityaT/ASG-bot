@@ -16,6 +16,7 @@ type Job struct {
 	IdempotencyKey string
 	ChatID         string
 	Message        string
+	MentionedJIDs  []string
 	MessageID      string
 	SendAt         time.Time
 	NextAttemptAt  time.Time
@@ -29,5 +30,6 @@ type Job struct {
 type CreateRequest struct {
 	IdempotencyKey string
 	Text           string
+	MentionedJIDs  []string
 	SendAt         time.Time
 }

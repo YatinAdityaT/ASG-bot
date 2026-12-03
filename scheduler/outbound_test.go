@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -114,6 +115,42 @@ func TestOutboundTaskSendsStoredConversationAndStableIDThenMarksSent(t *testing.
 	got := getSchedulerOutboundJob(t, store, job.ID)
 	if got.Status != outbound.StatusSent || got.SentAt == nil || got.Attempts != 0 {
 		t.Fatalf("completed job = %#v, want sent with zero failed attempts", got)
+	}
+}
+
+func TestOutboundTaskSendsStoredMentions(t *testing.T) {
+	now := time.Date(2026, 10, 26, 15, 0, 0, 0, time.UTC)
+	store := newSchedulerOutboundStore(t, &now)
+	mentions := []string{
+		"919920910212@s.whatsapp.net",
+		"919353147701@s.whatsapp.net",
+	}
+	_, err := store.Create(context.Background(), outbound.CreateRequest{
+		IdempotencyKey: "mentions",
+		Text:           "@919920910212 @919353147701 join the call",
+		MentionedJIDs:  mentions,
+		SendAt:         now.Add(-time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks := dueOutboundTasks(t, store, now)
+	sender := &outboundSender{}
+
+	if err := tasks[0].Run(context.Background(), sender); err != nil {
+		t.Fatal(err)
+	}
+
+	message := sender.snapshot()[0].message
+	if message.GetConversation() != "" {
+		t.Fatalf("conversation = %q, want ExtendedTextMessage", message.GetConversation())
+	}
+	extended := message.GetExtendedTextMessage()
+	if extended.GetText() != "@919920910212 @919353147701 join the call" {
+		t.Fatalf("text = %q", extended.GetText())
+	}
+	if got := extended.GetContextInfo().GetMentionedJID(); !reflect.DeepEqual(got, mentions) {
+		t.Fatalf("mentions = %v, want %v", got, mentions)
 	}
 }
 

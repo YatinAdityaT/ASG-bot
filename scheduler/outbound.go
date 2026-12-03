@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"go.mau.fi/whatsmeow"
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -25,6 +27,7 @@ type OutboundTask struct {
 	jobID     int64
 	chatID    types.JID
 	message   string
+	mentions  []string
 	messageID types.MessageID
 	schedule  time.Time
 }
@@ -53,6 +56,7 @@ func (p *OutboundProvider) GetDueTasks(
 			jobID:     job.ID,
 			chatID:    chatID,
 			message:   job.Message,
+			mentions:  append([]string(nil), job.MentionedJIDs...),
 			messageID: types.MessageID(job.MessageID),
 			schedule:  job.NextAttemptAt,
 		})
@@ -70,6 +74,16 @@ func (t *OutboundTask) Run(ctx context.Context, sender utils.MessageSender) erro
 	}
 
 	message := &waProto.Message{Conversation: &t.message}
+	if len(t.mentions) != 0 {
+		message = &waProto.Message{
+			ExtendedTextMessage: &waProto.ExtendedTextMessage{
+				Text: proto.String(t.message),
+				ContextInfo: &waProto.ContextInfo{
+					MentionedJID: append([]string(nil), t.mentions...),
+				},
+			},
+		}
+	}
 	_, sendErr := sender.SendMessage(
 		ctx,
 		t.chatID,

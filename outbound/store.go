@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -67,6 +68,7 @@ func NewStore(database *sql.DB, chatID string, options ...Option) *Store {
 }
 
 func (s *Store) Create(ctx context.Context, request CreateRequest) (*Job, error) {
+	request.MentionedJIDs = normalizeMentions(request.MentionedJIDs)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin create outbound job: %w", err)
@@ -79,7 +81,10 @@ func (s *Store) Create(ctx context.Context, request CreateRequest) (*Job, error)
 		if sendAt.IsZero() {
 			sendAt = existing.CreatedAt
 		}
-		if existing.ChatID != s.chatID || existing.Message != request.Text || !existing.SendAt.Equal(sendAt) {
+		if existing.ChatID != s.chatID ||
+			existing.Message != request.Text ||
+			!sameMentions(existing.MentionedJIDs, request.MentionedJIDs) ||
+			!existing.SendAt.Equal(sendAt) {
 			return nil, ErrIdempotencyConflict
 		}
 		if err := tx.Commit(); err != nil {
@@ -105,13 +110,18 @@ func (s *Store) Create(ctx context.Context, request CreateRequest) (*Job, error)
 	if !messageIDPattern.MatchString(messageID) {
 		return nil, fmt.Errorf("generate WhatsApp message ID: invalid value %q", messageID)
 	}
+	mentionsJSON, err := json.Marshal(request.MentionedJIDs)
+	if err != nil {
+		return nil, fmt.Errorf("encode outbound mentions: %w", err)
+	}
 
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO outbound_jobs (
-			idempotency_key, chat_id, message, message_id, send_at,
+			idempotency_key, chat_id, message, mentions_json, message_id, send_at,
 			next_attempt_at, status, attempts, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-	`, request.IdempotencyKey, s.chatID, request.Text, messageID, toDatabaseTime(sendAt),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+	`, request.IdempotencyKey, s.chatID, request.Text, string(mentionsJSON),
+		messageID, toDatabaseTime(sendAt),
 		toDatabaseTime(sendAt), StatusPending, toDatabaseTime(now))
 	if err != nil {
 		return nil, fmt.Errorf("insert outbound job: %w", err)
@@ -139,6 +149,18 @@ func (s *Store) Get(ctx context.Context, id int64) (*Job, error) {
 		return nil, fmt.Errorf("get outbound job: %w", err)
 	}
 	return job, nil
+}
+
+func (s *Store) Exists(ctx context.Context, idempotencyKey string) (bool, error) {
+	var count int
+	if err := s.db.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM outbound_jobs WHERE idempotency_key = ?",
+		idempotencyKey,
+	).Scan(&count); err != nil {
+		return false, fmt.Errorf("check outbound idempotency key: %w", err)
+	}
+	return count != 0, nil
 }
 
 func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]Job, error) {
@@ -277,7 +299,7 @@ func requireTransition(result sql.Result) error {
 }
 
 const jobColumns = `
-	id, idempotency_key, chat_id, message, message_id, send_at,
+	id, idempotency_key, chat_id, message, mentions_json, message_id, send_at,
 	next_attempt_at, status, attempts, last_error, created_at, sent_at`
 
 type rowScanner interface {
@@ -303,12 +325,14 @@ func scanJob(row rowScanner) (*Job, error) {
 		sendAt, nextAt, createdAt int64
 		sentAt                    sql.NullInt64
 		lastError                 sql.NullString
+		mentionsJSON              string
 	)
 	err := row.Scan(
 		&job.ID,
 		&job.IdempotencyKey,
 		&job.ChatID,
 		&job.Message,
+		&mentionsJSON,
 		&job.MessageID,
 		&sendAt,
 		&nextAt,
@@ -320,6 +344,9 @@ func scanJob(row rowScanner) (*Job, error) {
 	)
 	if err != nil {
 		return nil, err
+	}
+	if err := json.Unmarshal([]byte(mentionsJSON), &job.MentionedJIDs); err != nil {
+		return nil, fmt.Errorf("decode outbound mentions: %w", err)
 	}
 	job.SendAt = fromDatabaseTime(sendAt)
 	job.NextAttemptAt = fromDatabaseTime(nextAt)
@@ -340,4 +367,33 @@ func toDatabaseTime(value time.Time) int64 {
 
 func fromDatabaseTime(value int64) time.Time {
 	return time.Unix(0, value).UTC()
+}
+
+func normalizeMentions(values []string) []string {
+	result := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+func sameMentions(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }

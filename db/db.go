@@ -47,6 +47,7 @@ var createOutboundJobsTable = `
 	idempotency_key TEXT NOT NULL UNIQUE,
 	chat_id TEXT NOT NULL,
 	message TEXT NOT NULL,
+	mentions_json TEXT NOT NULL DEFAULT '[]',
 	message_id TEXT NOT NULL UNIQUE,
 	send_at INTEGER NOT NULL,
 	next_attempt_at INTEGER NOT NULL,
@@ -337,6 +338,16 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create outbound jobs schema: %w", err)
+	}
+	if err := addColumnIfMissing(
+		ctx,
+		database,
+		"outbound_jobs",
+		"mentions_json",
+		"TEXT NOT NULL DEFAULT '[]'",
+	); err != nil {
+		database.Close()
+		return nil, nil, err
 	}
 
 	_, err = database.ExecContext(ctx, createMeetMonitorStateTable)

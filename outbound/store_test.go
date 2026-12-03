@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 	"regexp"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ func TestCreateAndGetJob(t *testing.T) {
 	created, err := store.Create(context.Background(), outbound.CreateRequest{
 		IdempotencyKey: "request-1",
 		Text:           "hello",
+		MentionedJIDs:  []string{"919920910212@s.whatsapp.net"},
 		SendAt:         sendAt,
 	})
 	if err != nil {
@@ -48,7 +50,7 @@ func TestCreateAndGetJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *got != *created {
+	if !reflect.DeepEqual(got, created) {
 		t.Fatalf("Get() = %#v, want %#v", got, created)
 	}
 }
@@ -111,7 +113,7 @@ func TestCreateReplaysSameIdempotencyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *second != *first {
+	if !reflect.DeepEqual(second, first) {
 		t.Fatalf("replay = %#v, want %#v", second, first)
 	}
 	if generatorCalls != 1 {
@@ -138,6 +140,7 @@ func TestCreateRejectsConflictingIdempotencyKeyReuse(t *testing.T) {
 		request outbound.CreateRequest
 	}{
 		{name: "text", store: store, request: outbound.CreateRequest{IdempotencyKey: "conflict", Text: "different", SendAt: original.SendAt}},
+		{name: "mentions", store: store, request: outbound.CreateRequest{IdempotencyKey: "conflict", Text: original.Text, MentionedJIDs: []string{"919920910212@s.whatsapp.net"}, SendAt: original.SendAt}},
 		{name: "send time", store: store, request: outbound.CreateRequest{IdempotencyKey: "conflict", Text: original.Text, SendAt: original.SendAt.Add(time.Second)}},
 		{name: "target", store: outbound.NewStore(database, otherGroup, options...), request: original},
 	}
