@@ -31,6 +31,12 @@
     return node;
   };
 
+  const segmentTooltip = element('div', 'timeline-tooltip');
+  segmentTooltip.id = 'timeline-tooltip';
+  segmentTooltip.setAttribute('role', 'tooltip');
+  segmentTooltip.hidden = true;
+  document.body.append(segmentTooltip);
+
   const istParts = date => {
     const shifted = new Date(date.getTime() + IST_OFFSET);
     return {
@@ -95,6 +101,56 @@
     const hours = Math.floor(minutes / 60);
     const remainder = minutes % 60;
     return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+  };
+
+  const mediaLabel = (kind, value) => {
+    if (value === 'unknown') return `${kind} state unavailable`;
+    if (kind === 'Camera') return `Camera ${value}`;
+    return value === 'unmuted' ? 'Microphone on' : 'Microphone muted';
+  };
+
+  const positionSegmentTooltip = (bar, event) => {
+    const rect = bar.getBoundingClientRect();
+    const anchorX = event?.clientX || rect.left + rect.width / 2;
+    const anchorY = event?.clientY || rect.top;
+    const margin = 12;
+    const width = segmentTooltip.offsetWidth;
+    const height = segmentTooltip.offsetHeight;
+    const left = Math.max(
+      margin,
+      Math.min(window.innerWidth - width - margin, anchorX + margin)
+    );
+    let top = anchorY - height - margin;
+    if (top < margin) top = Math.min(window.innerHeight - height - margin, anchorY + 18);
+    segmentTooltip.style.left = `${left}px`;
+    segmentTooltip.style.top = `${Math.max(margin, top)}px`;
+  };
+
+  const showSegmentTooltip = (bar, name, segment, event) => {
+    const stateText = `${mediaLabel('Camera', segment.camera)} · ` +
+      mediaLabel('Microphone', segment.microphone);
+    segmentTooltip.replaceChildren(
+      element('strong', '', name),
+      element(
+        'span',
+        'tooltip-time',
+        `${timeLabel.format(segment.start)}–${timeLabel.format(segment.end)} · ` +
+          formatDuration(segment.end - segment.start)
+      ),
+      element('span', 'tooltip-state', `In call · ${stateText}`)
+    );
+    segmentTooltip.hidden = false;
+    bar.classList.add('is-active');
+    bar.parentElement.classList.add('has-active-segment');
+    positionSegmentTooltip(bar, event);
+  };
+
+  const hideSegmentTooltip = bar => {
+    if (bar) {
+      bar.classList.remove('is-active');
+      bar.parentElement?.classList.remove('has-active-segment');
+    }
+    segmentTooltip.hidden = true;
   };
 
   const renderHeartbeat = (node, label, heartbeatAt, freshFor) => {
@@ -253,6 +309,7 @@
   };
 
   const renderDay = range => {
+    hideSegmentTooltip();
     const groups = groupByName(filteredSpans());
     if (!groups.length) return emptyState();
     const fragment = document.createDocumentFragment();
@@ -296,7 +353,21 @@
         const microphoneLabel = segment.microphone === 'unknown'
           ? 'mic unknown'
           : segment.microphone === 'unmuted' ? 'mic on' : 'muted';
-        bar.title = `${timeLabel.format(segment.start)}–${timeLabel.format(segment.end)} · ${cameraLabel} · ${microphoneLabel}`;
+        const description = `${timeLabel.format(segment.start)}–${timeLabel.format(segment.end)} · ` +
+          `${formatDuration(segment.end - segment.start)} · in call · ${cameraLabel} · ${microphoneLabel}`;
+        bar.tabIndex = 0;
+        bar.setAttribute('aria-label', `${name}: ${description}`);
+        bar.addEventListener('pointerenter', event =>
+          showSegmentTooltip(bar, name, segment, event)
+        );
+        bar.addEventListener('pointermove', event =>
+          positionSegmentTooltip(bar, event)
+        );
+        bar.addEventListener('pointerleave', () => hideSegmentTooltip(bar));
+        bar.addEventListener('focus', () =>
+          showSegmentTooltip(bar, name, segment)
+        );
+        bar.addEventListener('blur', () => hideSegmentTooltip(bar));
         track.append(bar);
       }
       row.append(identity, track);

@@ -61,8 +61,6 @@ type engagementSlot struct {
 
 var engagementSlots = []engagementSlot{
 	{minutes: 9 * 60, label: "Morning", icon: "☀️"},
-	{minutes: 14 * 60, label: "Afternoon", icon: "🌤️"},
-	{minutes: 19 * 60, label: "Evening", icon: "🌙"},
 }
 
 type engagementQueueTask struct {
@@ -227,6 +225,9 @@ func (p *EngagementProvider) invitationTask(
 	now time.Time,
 ) (ScheduledTask, error) {
 	localNow := now.In(engagementLocation)
+	if !isEngagementInvitationDay(localNow) {
+		return nil, nil
+	}
 	var dueSlot *engagementSlot
 	var scheduled time.Time
 	for index := range engagementSlots {
@@ -468,4 +469,10 @@ func startOfLocalDay(value time.Time) time.Time {
 		0,
 		engagementLocation,
 	)
+}
+
+func isEngagementInvitationDay(localNow time.Time) bool {
+	epoch := time.Date(1970, time.January, 1, 0, 0, 0, 0, engagementLocation)
+	days := int(startOfLocalDay(localNow).Sub(epoch) / (24 * time.Hour))
+	return days%2 == 0
 }

@@ -408,6 +408,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   height: 1.22rem;
   border-radius: .15rem;
   box-shadow: none;
+  cursor: help;
+  transition: opacity .12s ease, outline-color .12s ease, transform .12s ease;
 }
 
 .state-segment.camera-on-mic-muted { background: var(--camera-on-mic-muted); }
@@ -415,6 +417,37 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .state-segment.camera-off-mic-muted { background: var(--camera-off-mic-muted); }
 .state-segment.camera-off-mic-on { background: var(--camera-off-mic-on); }
 .state-segment.state-unknown { background: var(--state-unknown); }
+.timeline-track.has-active-segment .state-segment { opacity: .28; }
+.timeline-track.has-active-segment .state-segment.is-active {
+  z-index: 2;
+  opacity: 1;
+  outline: 3px solid color-mix(in srgb, var(--text) 35%, transparent);
+  outline-offset: 2px;
+  transform: translateY(-1px) scaleY(1.16);
+}
+.state-segment:focus-visible { outline: none; }
+
+.timeline-tooltip {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  width: max-content;
+  max-width: min(21rem, calc(100vw - 1.5rem));
+  gap: .2rem;
+  padding: .62rem .72rem;
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: .25rem;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  font-size: .75rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.timeline-tooltip[hidden] { display: none; }
+.timeline-tooltip strong { font-size: .8rem; font-weight: 650; }
+.timeline-tooltip .tooltip-time { color: var(--text); }
+.timeline-tooltip .tooltip-state { color: var(--muted); }
 
 .week-grid {
   display: grid;

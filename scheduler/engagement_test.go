@@ -198,7 +198,7 @@ func TestEngagementProviderResetsLoneTimerWhenSomeoneLeaves(t *testing.T) {
 }
 
 func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) {
-	now := time.Date(2026, 12, 3, 14, 5, 0, 0, time.FixedZone("IST", 19800))
+	now := time.Date(2026, 12, 5, 9, 5, 0, 0, time.FixedZone("IST", 19800))
 	database, jobs := engagementFixture(t, now)
 	addEngagementPerson(t, database, "yatin", "Yatin", "916355442207@s.whatsapp.net", "Yatin T")
 	addEngagementPerson(t, database, "disha", "Disha", "919353147701@s.whatsapp.net", "Disha")
@@ -233,7 +233,7 @@ func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) 
 	}
 	message := queued[0].Message
 	for _, text := range []string{
-		"Afternoon", "@916355442207", "3/5d", "3-day streak",
+		"Morning", "@916355442207", "3/5d", "3-day streak",
 		"@919353147701", "2/5d",
 	} {
 		if !strings.Contains(message, text) {
@@ -245,19 +245,21 @@ func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) 
 	}
 }
 
-func TestEngagementProviderHasMorningAfternoonAndEveningSlots(t *testing.T) {
+func TestEngagementProviderUsesOneMorningSlotOnAlternateDays(t *testing.T) {
 	tests := []struct {
-		hour  int
-		label string
+		name      string
+		day       int
+		hour      int
+		wantTasks int
 	}{
-		{hour: 9, label: "Morning"},
-		{hour: 14, label: "Afternoon"},
-		{hour: 19, label: "Evening"},
+		{name: "notification morning", day: 5, hour: 9, wantTasks: 1},
+		{name: "notification afternoon", day: 5, hour: 14, wantTasks: 0},
+		{name: "alternate morning", day: 6, hour: 9, wantTasks: 0},
 	}
 	for _, test := range tests {
-		t.Run(test.label, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			now := time.Date(
-				2026, 12, 3, test.hour, 5, 0, 0,
+				2026, 12, test.day, test.hour, 5, 0, 0,
 				time.FixedZone("IST", 19800),
 			)
 			database, jobs := engagementFixture(t, now)
@@ -276,8 +278,11 @@ func TestEngagementProviderHasMorningAfternoonAndEveningSlots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(tasks) != 1 {
-				t.Fatalf("tasks = %d, want one %s task", len(tasks), test.label)
+			if len(tasks) != test.wantTasks {
+				t.Fatalf("tasks = %d, want %d", len(tasks), test.wantTasks)
+			}
+			if test.wantTasks == 0 {
+				return
 			}
 			if err := tasks[0].Run(context.Background(), nil); err != nil {
 				t.Fatal(err)
@@ -287,15 +292,15 @@ func TestEngagementProviderHasMorningAfternoonAndEveningSlots(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(queued) != 1 ||
-				!strings.Contains(queued[0].Message, test.label) {
-				t.Fatalf("%s queued jobs = %#v", test.label, queued)
+				!strings.Contains(queued[0].Message, "Morning") {
+				t.Fatalf("%s queued jobs = %#v", test.name, queued)
 			}
 		})
 	}
 }
 
-func TestEngagementProviderDoesNotCatchUpOldDailySlots(t *testing.T) {
-	now := time.Date(2026, 12, 3, 14, 16, 0, 0, time.FixedZone("IST", 19800))
+func TestEngagementProviderDoesNotCatchUpExpiredMorningSlot(t *testing.T) {
+	now := time.Date(2026, 12, 5, 9, 16, 0, 0, time.FixedZone("IST", 19800))
 	database, jobs := engagementFixture(t, now)
 	addEngagementPerson(t, database, "yatin", "Yatin", "916355442207@s.whatsapp.net", "Yatin T")
 	fixture := &engagementMonitorFixture{

@@ -11,7 +11,7 @@ import (
 
 const (
 	defaultLocalInterval = 5 * time.Second
-	defaultGroupInterval = time.Hour
+	defaultGroupInterval = 2 * time.Hour
 )
 
 type messageQueue interface {
@@ -82,7 +82,10 @@ func (r *Runner) Start(
 				now := r.now()
 				r.queueMessage(
 					ctx,
-					fmt.Sprintf("bot-heartbeat-%d", now.UTC().Truncate(time.Hour).Unix()),
+					fmt.Sprintf(
+						"bot-heartbeat-%d",
+						now.UTC().Truncate(defaultGroupInterval).Unix(),
+					),
 					HeartbeatMessage(startedAt, now),
 				)
 			}

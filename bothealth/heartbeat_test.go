@@ -119,10 +119,13 @@ func TestRunnerQueuesStartupAndPeriodicHeartbeat(t *testing.T) {
 	}
 }
 
-func TestRunnerDefaultsToFiveSecondLocalHeartbeat(t *testing.T) {
+func TestRunnerDefaultsToFiveSecondLocalAndTwoHourGroupHeartbeats(t *testing.T) {
 	runner := NewRunner(newTestStore(t), nil)
 	if runner.localInterval != 5*time.Second {
 		t.Fatalf("local heartbeat interval = %v", runner.localInterval)
+	}
+	if runner.groupInterval != 2*time.Hour {
+		t.Fatalf("group heartbeat interval = %v", runner.groupInterval)
 	}
 }
 

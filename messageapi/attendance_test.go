@@ -126,6 +126,8 @@ func TestAttendanceIsDisabledAndPrivateByDefault(t *testing.T) {
 		!strings.Contains(response.Body.String(), "hourLabel(hour)") ||
 		!strings.Contains(response.Body.String(), "second: '2-digit'") ||
 		!strings.Contains(response.Body.String(), "45_000") ||
+		!strings.Contains(response.Body.String(), "timeline-tooltip") ||
+		!strings.Contains(response.Body.String(), "showSegmentTooltip") ||
 		!strings.Contains(response.Body.String(), "setInterval(load, 5_000)") {
 		t.Fatalf("12-hour attendance script response = %d", response.Code)
 	}
