@@ -346,9 +346,15 @@
       const identity = element('div');
       const personMedia = state.media.filter(span => span.name === name);
       const callTime = durationFor(spans, range.from, range.to);
+      const isLive = spans.some(span => span.open);
       identity.append(
         element('span', 'person-name', name),
-        element('span', 'person-total', `${formatDuration(callTime)} in call`)
+        element('span', 'person-total', `${formatDuration(callTime)} in call`),
+        element(
+          'span',
+          `person-presence ${isLive ? 'online' : 'offline'}`,
+          isLive ? '📷 Online' : 'Offline'
+        )
       );
 
       const track = element('div', 'timeline-track');

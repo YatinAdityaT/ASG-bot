@@ -446,6 +446,12 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .person-name { font-size: .95rem; font-weight: 400; }
 .person-total { color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.person-presence {
+  color: var(--muted);
+  font-size: .7rem;
+  white-space: nowrap;
+}
+.person-presence.online { color: var(--camera-on-mic-muted); }
 
 .timeline-track {
   position: relative;
