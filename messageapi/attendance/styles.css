@@ -363,6 +363,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   min-height: 23rem;
   padding: 1.1rem;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .empty {
@@ -375,12 +377,29 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .timeline-head, .timeline-row {
   display: grid;
-  grid-template-columns: minmax(9rem, 15rem) minmax(72rem, 1fr);
+  grid-template-columns: clamp(7rem, 18vw, 12rem) minmax(0, 1fr);
   align-items: center;
   gap: 1rem;
 }
 
-.day-timeline { position: relative; }
+.day-timeline {
+  position: relative;
+  width: 100%;
+  min-width: 52rem;
+}
+
+.timeline-head > :first-child,
+.timeline-row > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-self: stretch;
+  justify-content: center;
+  flex-direction: column;
+  padding-right: .5rem;
+  background: var(--panel);
+}
 
 .timeline-head { color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .hours {
@@ -395,7 +414,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   z-index: 1;
   padding-left: .22rem;
   border-left: 1px solid var(--grid-line);
-  font-size: .58rem;
+  font-size: clamp(.56rem, .75vw, .65rem);
   letter-spacing: 0;
   white-space: nowrap;
 }
@@ -408,7 +427,6 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .person-name { font-size: .95rem; font-weight: 400; }
 .person-total { display: block; margin-top: .25rem; color: var(--muted); font-size: .76rem; }
-.person-media-total { display: block; margin-top: .14rem; color: var(--muted); font-size: .68rem; line-height: 1.35; }
 
 .timeline-track {
   position: relative;
@@ -716,6 +734,12 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   .profile-form label, .profile-form button { grid-column: 1; }
   .topbar { align-items: flex-start; }
   .topbar-actions { align-items: flex-end; flex-direction: column; }
+  .day-timeline { min-width: 50rem; }
+  .timeline-head, .timeline-row {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: .65rem;
+  }
+  .timeline-row { min-height: 4.4rem; }
 }
 
 @media (max-width: 480px) {
@@ -725,6 +749,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   .page-intro { align-items: flex-start; }
   .view-switcher { display: grid; grid-template-columns: repeat(4, 1fr); }
   .summary-grid, .year-grid { grid-template-columns: 1fr; }
+  .calendar-card { padding: .75rem .5rem; }
+  .person-name { overflow-wrap: anywhere; }
   .login-page { padding-inline: .65rem; }
   .login-theme-toggle { top: .65rem; right: .65rem; }
   .login-card { border-radius: .5rem; }

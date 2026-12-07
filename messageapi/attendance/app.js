@@ -204,13 +204,6 @@
     return total + (overlap ? overlap.end - overlap.start : 0);
   }, 0);
 
-  const mediaDurationFor = (spans, kind, mediaState, from, to) =>
-    spans.reduce((total, span) => {
-      if (span.kind !== kind || span.state !== mediaState) return total;
-      const overlap = clippedMedia(span, from, to);
-      return total + (overlap ? overlap.end - overlap.start : 0);
-    }, 0);
-
   const combinedState = (camera, microphone) => {
     if (camera === 'on' && microphone === 'muted') return 'camera-on-mic-muted';
     if (camera === 'on' && microphone === 'unmuted') return 'camera-on-mic-on';
@@ -353,21 +346,9 @@
       const identity = element('div');
       const personMedia = state.media.filter(span => span.name === name);
       const callTime = durationFor(spans, range.from, range.to);
-      const cameraOn = mediaDurationFor(personMedia, 'camera', 'on', range.from, range.to);
-      const cameraOff = mediaDurationFor(personMedia, 'camera', 'off', range.from, range.to);
-      const micUnmuted = mediaDurationFor(personMedia, 'microphone', 'unmuted', range.from, range.to);
-      const micMuted = mediaDurationFor(personMedia, 'microphone', 'muted', range.from, range.to);
-      const cameraUnknown = Math.max(0, callTime - cameraOn - cameraOff);
-      const micUnknown = Math.max(0, callTime - micUnmuted - micMuted);
-      const cameraText = `Cam: ${formatDuration(cameraOn)} on · ${formatDuration(cameraOff)} off` +
-        (cameraUnknown >= 30_000 ? ` · ${formatDuration(cameraUnknown)} unknown` : '');
-      const micText = `Mic: ${formatDuration(micUnmuted)} unmuted · ${formatDuration(micMuted)} muted` +
-        (micUnknown >= 30_000 ? ` · ${formatDuration(micUnknown)} unknown` : '');
       identity.append(
         element('span', 'person-name', name),
-        element('span', 'person-total', `${formatDuration(callTime)} in call`),
-        element('span', 'person-media-total', cameraText),
-        element('span', 'person-media-total', micText)
+        element('span', 'person-total', `${formatDuration(callTime)} in call`)
       );
 
       const track = element('div', 'timeline-track');
