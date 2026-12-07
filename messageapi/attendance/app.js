@@ -84,6 +84,7 @@
   const fullDayLabel = dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const monthLabel = dateFormat({ month: 'long', year: 'numeric' });
   const monthOnly = dateFormat({ month: 'long' });
+  const weekdayOnly = dateFormat({ weekday: 'short' });
   const timeLabel = dateFormat({ hour: 'numeric', minute: '2-digit', hour12: true });
   const updatedTimeLabel = dateFormat({
     hour: 'numeric',
@@ -463,7 +464,12 @@
       const end = new Date(start.getTime() + DAY);
       const parts = istParts(start);
       const cell = element('div', parts.month === firstParts.month ? '' : 'outside');
-      cell.append(element('div', 'day-number', String(parts.day)));
+      const dayNumber = element('div', 'day-number');
+      dayNumber.append(
+        element('span', 'mobile-weekday', weekdayOnly.format(start)),
+        document.createTextNode(String(parts.day))
+      );
+      cell.append(dayNumber);
       const duration = durationFor(spans, start, end);
       if (duration) {
         const present = groupByName(spans.filter(span => clipped(span, start, end)))

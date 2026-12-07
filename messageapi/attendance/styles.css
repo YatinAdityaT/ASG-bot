@@ -613,6 +613,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .month-grid .heading { min-height: auto; color: var(--muted); font-size: .74rem; }
 .month-grid .outside { opacity: .35; }
 .day-number { font-weight: 800; }
+.mobile-weekday { display: none; }
 .day-total { margin: .55rem 0 .3rem; color: var(--accent); font-size: .82rem; }
 .day-people { color: var(--muted); font-size: .72rem; line-height: 1.45; }
 
@@ -781,6 +782,19 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
     flex-wrap: wrap;
   }
   .topbar-actions form { margin: 0; }
+  .month-grid {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    min-width: 0;
+  }
+  .month-grid .heading { display: none; }
+  .month-grid > div { min-height: 6.5rem; }
+  .mobile-weekday {
+    display: inline;
+    margin-right: .4rem;
+    color: var(--muted);
+    font-size: .68rem;
+    font-weight: 600;
+  }
   .day-timeline {
     --timeline-gap: .65rem;
     --timeline-left-mask: .75rem;
