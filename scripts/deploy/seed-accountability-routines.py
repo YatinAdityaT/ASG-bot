@@ -7,16 +7,23 @@ from pathlib import Path
 
 
 TEMPLATES = (
-    ("Walk to office", 1, 8 * 60 + 30, 60),
-    ("Walk home", 1, 17 * 60 + 30, 60),
-    ("Gym", 2, 16 * 60, 120),
-    ("Walk to office", 3, 8 * 60 + 30, 60),
-    ("Walk home", 3, 17 * 60 + 30, 60),
-    ("Gym", 4, 16 * 60, 120),
-    ("Walk to office", 5, 8 * 60 + 30, 60),
-    ("Walk home", 5, 17 * 60 + 30, 60),
-    ("Swimming", 6, 7 * 60, 60),
-    ("Swimming", 0, 7 * 60, 60),
+    ("Walk to office", 1, 8 * 60 + 30, 60, 30),
+    ("Walk home", 1, 17 * 60 + 30, 60, 30),
+    ("Gym", 2, 16 * 60, 120, 30),
+    ("Walk to office", 3, 8 * 60 + 30, 60, 30),
+    ("Walk home", 3, 17 * 60 + 30, 60, 30),
+    ("Gym", 4, 16 * 60, 120, 30),
+    ("Walk to office", 5, 8 * 60 + 30, 60, 30),
+    ("Walk home", 5, 17 * 60 + 30, 60, 30),
+    ("Swimming", 6, 7 * 60, 60, 30),
+    ("Swimming", 0, 7 * 60, 60, 30),
+    ("Daily correctives", 0, 6 * 60, 30, 0),
+    ("Daily correctives", 1, 6 * 60, 30, 0),
+    ("Daily correctives", 2, 6 * 60, 30, 0),
+    ("Daily correctives", 3, 6 * 60, 30, 0),
+    ("Daily correctives", 4, 6 * 60, 30, 0),
+    ("Daily correctives", 5, 6 * 60, 30, 0),
+    ("Daily correctives", 6, 6 * 60, 30, 0),
 )
 
 
@@ -46,7 +53,13 @@ def seed_routines(database_path, chat_id, owner_username, buddy_username):
         owner_id = person_id(connection, owner_username)
         buddy_id = person_id(connection, buddy_username)
         now = time.time_ns()
-        for name, weekday, start_minutes, duration_minutes in TEMPLATES:
+        for (
+            name,
+            weekday,
+            start_minutes,
+            duration_minutes,
+            preparation_minutes,
+        ) in TEMPLATES:
             connection.execute(
                 """
                 INSERT INTO accountability_routines (
@@ -54,7 +67,7 @@ def seed_routines(database_path, chat_id, owner_username, buddy_username):
                     weekday, local_start_minutes, timezone,
                     preparation_minutes, followup_minutes,
                     duration_minutes, active, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Asia/Kolkata', 30, 15, ?, 1, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, 'Asia/Kolkata', ?, 15, ?, 1, ?, ?)
                 ON CONFLICT (
                     chat_id, owner_person_id, name, weekday,
                     local_start_minutes
@@ -74,6 +87,7 @@ def seed_routines(database_path, chat_id, owner_username, buddy_username):
                     name,
                     weekday,
                     start_minutes,
+                    preparation_minutes,
                     duration_minutes,
                     now,
                     now,

@@ -52,6 +52,7 @@ headless_runner_pid_path="$headless_root/runtime/runner.pid"
 attendance_tunnel_token_path="$state_root/attendance-tunnel.token"
 attendance_tunnel_pid_path="$runtime_dir/attendance-tunnel.pid"
 attendance_tunnel_log="$log_dir/attendance-tunnel.log"
+exercise_accountability_group="120363431417379920@g.us"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
@@ -82,6 +83,24 @@ import_identity_mappings() {
             >"$mapping_import_path"
     fi
     log "imported identity mappings and scrubbed plaintext transfer"
+}
+
+seed_accountability_routines() {
+    local seeder="$deploy_root/scripts/deploy/seed-accountability-routines.py"
+    if [[ ! -f "$seeder" ]]; then
+        log "accountability routine seeder is missing"
+        return 1
+    fi
+    if ! python "$seeder" \
+        --config "$config_path" \
+        --deploy-root "$deploy_root" \
+        --chat-id "$exercise_accountability_group" \
+        --owner yatin \
+        --buddy disha >>"$deploy_log" 2>&1; then
+        log "accountability routine seed failed"
+        return 1
+    fi
+    log "seeded exercise accountability routines"
 }
 
 sync_mobile_extension() {
@@ -439,6 +458,10 @@ sync_and_refresh_headless_monitor
 manage_headless_monitor "$active_monitor_target"
 manage_attendance_tunnel "$active_target"
 stop_bot
+if ! seed_accountability_routines; then
+    start_bot || true
+    exit 1
+fi
 rm -f "$previous_binary"
 [[ -f "$current_binary" ]] && mv "$current_binary" "$previous_binary"
 mv "$next_binary" "$current_binary"

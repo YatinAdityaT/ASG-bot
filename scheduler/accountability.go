@@ -107,6 +107,14 @@ func accountabilityPrompt(action accountability.Action) (string, []string) {
 			owner, action.RoutineName, start,
 		), []string{action.OwnerJID}
 	case accountability.PhaseStart:
+		if details := routineDetails(action.RoutineName); details != "" {
+			return fmt.Sprintf(
+				"▶️ @%s, it is time for %s.\n\n%s\n\n"+
+					"Reply to this message with started, snooze 12h, "+
+					"or skip <reason>.",
+				owner, action.RoutineName, details,
+			), []string{action.OwnerJID}
+		}
 		return fmt.Sprintf(
 			"▶️ @%s, it is time for %s.\n\n"+
 				"Reply to this message with started, snooze 15m, or skip <reason>.",
@@ -141,6 +149,19 @@ func accountabilityPrompt(action accountability.Action) (string, []string) {
 		return fmt.Sprintf("@%s %s", owner, action.RoutineName),
 			[]string{action.OwnerJID}
 	}
+}
+
+func routineDetails(name string) string {
+	if !strings.EqualFold(strings.TrimSpace(name), "Daily correctives") {
+		return ""
+	}
+	return "1. Tall plank to child pose — 6 reps × 2 sets\n" +
+		"2. Thread the needle — 8 reps × 2 sets\n" +
+		"3. Sitting hip rotations — 8 reps × 2 sets\n" +
+		"4. Heel push bridge — 30 sec × 2 reps\n" +
+		"5. Bear plank hold — 30 sec × 2 reps\n" +
+		"6. Wall sit hold — 30 sec × 2 reps\n" +
+		"7. Heel raises — 8 reps × 2 sets"
 }
 
 func accountabilityMessageID(action accountability.Action) types.MessageID {

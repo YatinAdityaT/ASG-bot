@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,32 @@ func TestAccountabilitySchedulerRunsEachMissedStartPhaseOnce(t *testing.T) {
 	}
 	if got := sender.count(); got != 4 {
 		t.Fatalf("duplicate phase sent; message count = %d, want 4", got)
+	}
+}
+
+func TestDailyCorrectivesStartPromptIncludesExercisesAndEveningSnooze(t *testing.T) {
+	message, mentions := accountabilityPrompt(accountability.Action{
+		Phase:       accountability.PhaseStart,
+		RoutineName: "Daily correctives",
+		OwnerJID:    "916355442207@s.whatsapp.net",
+	})
+	for _, expected := range []string{
+		"Tall plank to child pose",
+		"Thread the needle",
+		"Sitting hip rotations",
+		"Heel push bridge",
+		"Bear plank hold",
+		"Wall sit hold",
+		"Heel raises",
+		"snooze 12h",
+	} {
+		if !strings.Contains(message, expected) {
+			t.Fatalf("correctives prompt missing %q: %s", expected, message)
+		}
+	}
+	if len(mentions) != 1 ||
+		mentions[0] != "916355442207@s.whatsapp.net" {
+		t.Fatalf("correctives mentions = %v", mentions)
 	}
 }
 

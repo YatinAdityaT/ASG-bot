@@ -56,7 +56,7 @@ class SeedAccountabilityRoutinesTest(unittest.TestCase):
                     "yatin",
                     "disha",
                 )
-                self.assertEqual(count, 10)
+                self.assertEqual(count, 17)
 
             connection = sqlite3.connect(database_path)
             rows = connection.execute(
@@ -70,7 +70,21 @@ class SeedAccountabilityRoutinesTest(unittest.TestCase):
             ).fetchall()
             connection.close()
 
-            self.assertEqual(len(rows), 10)
+            self.assertEqual(len(rows), 17)
+            for weekday in range(7):
+                self.assertIn(
+                    (
+                        "Daily correctives",
+                        weekday,
+                        360,
+                        30,
+                        0,
+                        15,
+                        "Asia/Kolkata",
+                        2,
+                    ),
+                    rows,
+                )
             self.assertIn(("Swimming", 0, 420, 60, 30, 15, "Asia/Kolkata", 2), rows)
             self.assertIn(("Walk to office", 1, 510, 60, 30, 15, "Asia/Kolkata", 2), rows)
             self.assertIn(("Walk home", 5, 1050, 60, 30, 15, "Asia/Kolkata", 2), rows)
