@@ -61,6 +61,14 @@ var createOutboundJobsTable = `
 	CREATE INDEX IF NOT EXISTS idx_outbound_jobs_status
 		ON outbound_jobs(status);`
 
+var createEngagementDeliveriesTable = `
+	CREATE TABLE IF NOT EXISTS engagement_deliveries (
+		idempotency_key TEXT PRIMARY KEY,
+		chat_id TEXT NOT NULL,
+		message_id TEXT NOT NULL UNIQUE,
+		delivered_at INTEGER NOT NULL
+	);`
+
 var createMeetMonitorStateTable = `
 	CREATE TABLE IF NOT EXISTS meet_monitor_state (
 		meeting_code TEXT PRIMARY KEY,
@@ -348,6 +356,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	); err != nil {
 		database.Close()
 		return nil, nil, err
+	}
+	if _, err = database.ExecContext(ctx, createEngagementDeliveriesTable); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create engagement deliveries schema: %w", err)
 	}
 
 	_, err = database.ExecContext(ctx, createMeetMonitorStateTable)

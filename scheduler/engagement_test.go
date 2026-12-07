@@ -1,12 +1,17 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"go.mau.fi/whatsmeow"
+	waProto "go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 
 	appdb "whatsappBot/db"
 	"whatsappBot/identity"
@@ -198,7 +203,7 @@ func TestEngagementProviderResetsLoneTimerWhenSomeoneLeaves(t *testing.T) {
 }
 
 func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) {
-	now := time.Date(2026, 12, 5, 9, 5, 0, 0, time.FixedZone("IST", 19800))
+	now := time.Date(2026, 12, 7, 9, 5, 0, 0, time.FixedZone("IST", 19800))
 	database, jobs := engagementFixture(t, now)
 	addEngagementPerson(t, database, "yatin", "Yatin", "916355442207@s.whatsapp.net", "Yatin T")
 	addEngagementPerson(t, database, "disha", "Disha", "919353147701@s.whatsapp.net", "Disha")
@@ -233,7 +238,8 @@ func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) 
 	}
 	message := queued[0].Message
 	for _, text := range []string{
-		"Morning", "@916355442207", "3/5d", "3-day streak",
+		"MON/WED/FRI NOTIFICATION", "Morning",
+		"@916355442207", "3/5d", "3-day streak",
 		"@919353147701", "2/5d",
 	} {
 		if !strings.Contains(message, text) {
@@ -245,16 +251,18 @@ func TestEngagementProviderQueuesActiveMemberInviteWithStreakData(t *testing.T) 
 	}
 }
 
-func TestEngagementProviderUsesOneMorningSlotOnAlternateDays(t *testing.T) {
+func TestEngagementProviderUsesOneMorningSlotOnMondayWednesdayFriday(t *testing.T) {
 	tests := []struct {
 		name      string
 		day       int
 		hour      int
 		wantTasks int
 	}{
-		{name: "notification morning", day: 5, hour: 9, wantTasks: 1},
-		{name: "notification afternoon", day: 5, hour: 14, wantTasks: 0},
-		{name: "alternate morning", day: 6, hour: 9, wantTasks: 0},
+		{name: "monday morning", day: 7, hour: 9, wantTasks: 1},
+		{name: "monday afternoon", day: 7, hour: 14, wantTasks: 0},
+		{name: "tuesday morning", day: 8, hour: 9, wantTasks: 0},
+		{name: "wednesday morning", day: 9, hour: 9, wantTasks: 1},
+		{name: "friday morning", day: 11, hour: 9, wantTasks: 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -300,7 +308,7 @@ func TestEngagementProviderUsesOneMorningSlotOnAlternateDays(t *testing.T) {
 }
 
 func TestEngagementProviderDoesNotCatchUpExpiredMorningSlot(t *testing.T) {
-	now := time.Date(2026, 12, 5, 9, 16, 0, 0, time.FixedZone("IST", 19800))
+	now := time.Date(2026, 12, 7, 9, 16, 0, 0, time.FixedZone("IST", 19800))
 	database, jobs := engagementFixture(t, now)
 	addEngagementPerson(t, database, "yatin", "Yatin", "916355442207@s.whatsapp.net", "Yatin T")
 	fixture := &engagementMonitorFixture{
@@ -316,6 +324,89 @@ func TestEngagementProviderDoesNotCatchUpExpiredMorningSlot(t *testing.T) {
 	if len(tasks) != 0 {
 		t.Fatalf("tasks = %d, want no stale invitation", len(tasks))
 	}
+}
+
+func TestEngagementProviderSendsOneTrialStreakImageToTestingGroup(t *testing.T) {
+	now := time.Date(2026, 12, 7, 11, 30, 0, 0, time.FixedZone("IST", 19800))
+	database, jobs := engagementFixture(t, now)
+	addEngagementPerson(
+		t, database, "yatin", "Yatin",
+		"916355442207@s.whatsapp.net", "Yatin T",
+	)
+	fixture := &engagementMonitorFixture{
+		roster: meetmonitor.CallRoster{MonitorState: "online"},
+		spans: []meetmonitor.AttendanceSpan{
+			engagementDaySpan(now, 0, "yatin", "Yatin T"),
+			engagementDaySpan(now, -1, "yatin", "Yatin T"),
+			engagementDaySpan(now, -2, "yatin", "Yatin T"),
+		},
+	}
+	provider := NewEngagementProvider(
+		database,
+		jobs,
+		fixture,
+		WithStreakImageTarget("123456789@g.us"),
+	)
+	tasks, err := provider.GetDueTasks(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || tasks[0].ID() != streakImageTrialKey {
+		t.Fatalf("trial tasks = %#v", tasks)
+	}
+	sender := &fakeStreakImageSender{}
+	if err := tasks[0].Run(context.Background(), sender); err != nil {
+		t.Fatal(err)
+	}
+	if sender.to.String() != "123456789@g.us" ||
+		len(sender.messages) != 1 ||
+		sender.messages[0].GetImageMessage() == nil ||
+		!strings.Contains(
+			sender.messages[0].GetImageMessage().GetCaption(),
+			"testing only",
+		) {
+		t.Fatalf("sent image = %#v to %s", sender.messages, sender.to)
+	}
+	if !bytes.HasPrefix(sender.uploaded, []byte{0x89, 'P', 'N', 'G'}) {
+		t.Fatalf("uploaded data is not PNG: %x", sender.uploaded)
+	}
+	tasks, err = provider.GetDueTasks(context.Background(), now.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 0 {
+		t.Fatalf("duplicate trial tasks = %#v", tasks)
+	}
+}
+
+type fakeStreakImageSender struct {
+	uploaded []byte
+	to       types.JID
+	messages []*waProto.Message
+}
+
+func (sender *fakeStreakImageSender) Upload(
+	_ context.Context,
+	plaintext []byte,
+	_ whatsmeow.MediaType,
+) (whatsmeow.UploadResponse, error) {
+	sender.uploaded = append([]byte(nil), plaintext...)
+	return whatsmeow.UploadResponse{
+		URL:        "https://example.test/image",
+		DirectPath: "/image",
+		FileLength: uint64(len(plaintext)),
+	}, nil
+}
+
+func (sender *fakeStreakImageSender) SendMessage(
+	_ context.Context,
+	to types.JID,
+	message *waProto.Message,
+	_ ...whatsmeow.SendRequestExtra,
+) (whatsmeow.SendResponse, error) {
+	sender.to = to
+	sender.messages = append(sender.messages, message)
+	return whatsmeow.SendResponse{}, nil
 }
 
 func engagementFixture(

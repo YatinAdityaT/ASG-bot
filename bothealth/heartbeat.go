@@ -4,26 +4,34 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
+	"whatsappBot/meetmonitor"
 	"whatsappBot/outbound"
 )
 
 const (
-	defaultLocalInterval = 5 * time.Second
-	defaultGroupInterval = 2 * time.Hour
+	defaultLocalInterval  = 5 * time.Second
+	defaultHealthInterval = 30 * time.Second
+	healthFailureLimit    = 3
 )
 
 type messageQueue interface {
 	Create(context.Context, outbound.CreateRequest) (*outbound.Job, error)
 }
 
+type monitorStatusProvider interface {
+	Status(context.Context) (meetmonitor.Status, error)
+}
+
 type Runner struct {
-	store         *Store
-	queue         messageQueue
-	now           func() time.Time
-	localInterval time.Duration
-	groupInterval time.Duration
+	store          *Store
+	queue          messageQueue
+	monitor        monitorStatusProvider
+	now            func() time.Time
+	localInterval  time.Duration
+	healthInterval time.Duration
 }
 
 type RunnerOption func(*Runner)
@@ -34,20 +42,26 @@ func WithClock(now func() time.Time) RunnerOption {
 	}
 }
 
-func WithIntervals(local, group time.Duration) RunnerOption {
+func WithIntervals(local, health time.Duration) RunnerOption {
 	return func(runner *Runner) {
 		runner.localInterval = local
-		runner.groupInterval = group
+		runner.healthInterval = health
+	}
+}
+
+func WithMonitor(monitor monitorStatusProvider) RunnerOption {
+	return func(runner *Runner) {
+		runner.monitor = monitor
 	}
 }
 
 func NewRunner(store *Store, queue messageQueue, options ...RunnerOption) *Runner {
 	runner := &Runner{
-		store:         store,
-		queue:         queue,
-		now:           time.Now,
-		localInterval: defaultLocalInterval,
-		groupInterval: defaultGroupInterval,
+		store:          store,
+		queue:          queue,
+		now:            time.Now,
+		localInterval:  defaultLocalInterval,
+		healthInterval: defaultHealthInterval,
 	}
 	for _, option := range options {
 		option(runner)
@@ -63,12 +77,23 @@ func (r *Runner) Start(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r.queueMessage(ctx, startupKey(startedAt), StartupMessage(previous, startedAt))
+		if message := StartupMessage(previous, startedAt); message != "" {
+			r.queueMessage(ctx, startupKey(startedAt), message)
+		}
 
 		localTicker := time.NewTicker(r.localInterval)
-		groupTicker := time.NewTicker(r.groupInterval)
 		defer localTicker.Stop()
-		defer groupTicker.Stop()
+		var healthTicker *time.Ticker
+		var healthChecks <-chan time.Time
+		if r.monitor != nil && r.queue != nil {
+			healthTicker = time.NewTicker(r.healthInterval)
+			healthChecks = healthTicker.C
+			defer healthTicker.Stop()
+		}
+		states := map[string]*componentAlertState{
+			"meet-monitor": {},
+			"whatsapp":     {},
+		}
 
 		for {
 			select {
@@ -78,20 +103,100 @@ func (r *Runner) Start(
 				if err := r.store.Heartbeat(ctx, r.now()); err != nil {
 					fmt.Fprintf(os.Stderr, "Bot heartbeat persistence error: %v\n", err)
 				}
-			case <-groupTicker.C:
-				now := r.now()
-				r.queueMessage(
-					ctx,
-					fmt.Sprintf(
-						"bot-heartbeat-%d",
-						now.UTC().Truncate(defaultGroupInterval).Unix(),
-					),
-					HeartbeatMessage(startedAt, now),
-				)
+			case <-healthChecks:
+				r.checkHealth(ctx, states)
 			}
 		}
 	}()
 	return done
+}
+
+type componentAlertState struct {
+	failures  int
+	alerted   bool
+	detected  time.Time
+	lastError string
+}
+
+func (r *Runner) checkHealth(
+	ctx context.Context,
+	states map[string]*componentAlertState,
+) {
+	now := r.now()
+	status, err := r.monitor.Status(ctx)
+	if err != nil {
+		r.updateComponent(
+			ctx, states["meet-monitor"], "meet-monitor", false,
+			"health status failed: "+err.Error(), now,
+		)
+		return
+	}
+	r.updateComponent(
+		ctx,
+		states["meet-monitor"],
+		"meet-monitor",
+		status.MonitorState == "online",
+		"state: "+strings.TrimSpace(status.MonitorState),
+		now,
+	)
+	r.updateComponent(
+		ctx,
+		states["whatsapp"],
+		"whatsapp",
+		status.WhatsAppConnected,
+		"connection unavailable",
+		now,
+	)
+}
+
+func (r *Runner) updateComponent(
+	ctx context.Context,
+	state *componentAlertState,
+	component string,
+	healthy bool,
+	detail string,
+	now time.Time,
+) {
+	if healthy {
+		state.failures = 0
+		if !state.alerted {
+			return
+		}
+		r.queueMessage(
+			ctx,
+			fmt.Sprintf("health-recovered-%s-%d", component, state.detected.Unix()),
+			"🟢 RESOLVED: "+componentLabel(component)+" is online again\n"+
+				"Recovered: "+formatTime(now),
+		)
+		*state = componentAlertState{}
+		return
+	}
+
+	state.failures++
+	state.lastError = detail
+	if state.alerted || state.failures < healthFailureLimit {
+		return
+	}
+	state.alerted = true
+	state.detected = now
+	r.queueMessage(
+		ctx,
+		fmt.Sprintf("health-error-%s-%d", component, now.Unix()),
+		"🔴 ERROR: "+componentLabel(component)+" is offline\n"+
+			"Detected: "+formatTime(now)+"\n"+
+			"Detail: "+detail,
+	)
+}
+
+func componentLabel(component string) string {
+	switch component {
+	case "meet-monitor":
+		return "Meet monitor"
+	case "whatsapp":
+		return "WhatsApp connection"
+	default:
+		return component
+	}
 }
 
 func (r *Runner) queueMessage(ctx context.Context, key, text string) {
@@ -107,11 +212,8 @@ func (r *Runner) queueMessage(ctx context.Context, key, text string) {
 }
 
 func StartupMessage(previous *PreviousRun, now time.Time) string {
-	if previous == nil {
-		return "🟢 Bot monitoring started at " + formatTime(now) + "."
-	}
-	if previous.StoppedGracefully {
-		return "🔄 Bot restarted normally at " + formatTime(now) + "."
+	if previous == nil || previous.StoppedGracefully {
+		return ""
 	}
 	outage := now.Sub(previous.LastHeartbeatAt)
 	if outage < 0 {
@@ -121,16 +223,6 @@ func StartupMessage(previous *PreviousRun, now time.Time) string {
 		"Last local heartbeat: " + formatTime(previous.LastHeartbeatAt) + "\n" +
 		"Recovered: " + formatTime(now) + "\n" +
 		"Estimated outage: " + formatDuration(outage)
-}
-
-func HeartbeatMessage(startedAt, now time.Time) string {
-	uptime := now.Sub(startedAt)
-	if uptime < 0 {
-		uptime = 0
-	}
-	return "💚 Bot heartbeat: alive\n" +
-		"Time: " + formatTime(now) + "\n" +
-		"Uptime: " + formatDuration(uptime)
 }
 
 func startupKey(startedAt time.Time) string {

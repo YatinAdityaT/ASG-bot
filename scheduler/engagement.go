@@ -42,9 +42,19 @@ type engagementMonitor interface {
 }
 
 type EngagementProvider struct {
+	database   *sql.DB
 	jobs       *outbound.Store
 	identities *identity.Store
 	monitor    engagementMonitor
+	imageGroup string
+}
+
+type EngagementOption func(*EngagementProvider)
+
+func WithStreakImageTarget(group string) EngagementOption {
+	return func(provider *EngagementProvider) {
+		provider.imageGroup = strings.TrimSpace(group)
+	}
 }
 
 type engagementMember struct {
@@ -73,15 +83,21 @@ func NewEngagementProvider(
 	database *sql.DB,
 	jobs *outbound.Store,
 	monitor engagementMonitor,
+	options ...EngagementOption,
 ) TaskProvider {
 	if database == nil || jobs == nil || monitor == nil {
 		return nil
 	}
-	return &EngagementProvider{
+	provider := &EngagementProvider{
+		database:   database,
 		jobs:       jobs,
 		identities: identity.NewStore(database),
 		monitor:    monitor,
 	}
+	for _, option := range options {
+		option(provider)
+	}
+	return provider
 }
 
 func (p *EngagementProvider) GetDueTasks(
@@ -108,6 +124,13 @@ func (p *EngagementProvider) GetDueTasks(
 	}
 	if inviteTask != nil {
 		tasks = append(tasks, inviteTask)
+	}
+	imageTask, err := p.streakImageTask(ctx, roster, now)
+	if err != nil {
+		return nil, err
+	}
+	if imageTask != nil {
+		tasks = append(tasks, imageTask)
 	}
 	return tasks, nil
 }
@@ -275,7 +298,8 @@ func (p *EngagementProvider) invitationTask(
 		return nil, nil
 	}
 	text := fmt.Sprintf(
-		"%s %s check-in: %s. Join the call and keep your momentum going!",
+		"📅 MON/WED/FRI NOTIFICATION\n%s %s check-in: %s. "+
+			"Join the call and keep your momentum going!",
 		dueSlot.icon,
 		dueSlot.label,
 		memberMentionList(members, true),
@@ -472,7 +496,10 @@ func startOfLocalDay(value time.Time) time.Time {
 }
 
 func isEngagementInvitationDay(localNow time.Time) bool {
-	epoch := time.Date(1970, time.January, 1, 0, 0, 0, 0, engagementLocation)
-	days := int(startOfLocalDay(localNow).Sub(epoch) / (24 * time.Hour))
-	return days%2 == 0
+	switch localNow.Weekday() {
+	case time.Monday, time.Wednesday, time.Friday:
+		return true
+	default:
+		return false
+	}
 }

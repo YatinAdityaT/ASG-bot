@@ -23,6 +23,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"birthdays",
 		"birthday_deliveries",
 		"outbound_jobs",
+		"engagement_deliveries",
 		"meet_monitor_state",
 		"attendance_spans",
 		"attendance_media_spans",

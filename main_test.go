@@ -243,7 +243,7 @@ func TestRunWaitsForActiveSchedulerWorkBeforeCleanup(t *testing.T) {
 		newToneManager: func(utils.MessageSender) (toneResponder, error) {
 			return &fakeToneResponder{}, nil
 		},
-		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _ string) <-chan struct{} {
+		startScheduler: func(ctx context.Context, database *sql.DB, sender utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _, _ string) <-chan struct{} {
 			if !client.IsConnected() {
 				t.Error("scheduler started before client connected")
 			}
@@ -320,7 +320,7 @@ func TestRunReturnsToneLoadingErrorBeforeConnecting(t *testing.T) {
 		newToneManager: func(utils.MessageSender) (toneResponder, error) {
 			return nil, want
 		},
-		startScheduler: func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+		startScheduler: func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 			t.Error("scheduler started after tone loading failure")
 			return nil
 		},
@@ -365,12 +365,15 @@ func TestRunWithAPIDisabledPreservesReminderOnlyStartup(t *testing.T) {
 			t.Error("API started while disabled")
 			return nil
 		},
-		startScheduler: func(ctx context.Context, _ *sql.DB, _ utils.MessageSender, outboundStore *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, accountabilityGroup string) <-chan struct{} {
+		startScheduler: func(ctx context.Context, _ *sql.DB, _ utils.MessageSender, outboundStore *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, accountabilityGroup, testingGroup string) <-chan struct{} {
 			if outboundStore != nil {
 				t.Error("disabled scheduler received outbound store")
 			}
 			if accountabilityGroup != "" {
 				t.Errorf("disabled scheduler received accountability group %q", accountabilityGroup)
+			}
+			if testingGroup != "" {
+				t.Errorf("disabled scheduler received testing group %q", testingGroup)
 			}
 			close(schedulerStarted)
 			done := make(chan struct{})
@@ -447,11 +450,17 @@ func TestRunEnabledAPIStartsAfterAuthenticationAndRecovery(t *testing.T) {
 			events <- "api"
 			return apiDone
 		},
-		startScheduler: func(_ context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, accountabilityGroup string) <-chan struct{} {
+		startScheduler: func(_ context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, accountabilityGroup, testingGroup string) <-chan struct{} {
 			if accountabilityGroup != "456@g.us" {
 				t.Errorf(
 					"scheduler accountability group = %q, want 456@g.us",
 					accountabilityGroup,
+				)
+			}
+			if testingGroup != "123@g.us" {
+				t.Errorf(
+					"scheduler testing group = %q, want 123@g.us",
+					testingGroup,
 				)
 			}
 			events <- "scheduler"
@@ -462,6 +471,7 @@ func TestRunEnabledAPIStartsAfterAuthenticationAndRecovery(t *testing.T) {
 
 	cfg := baseTestConfig(true)
 	cfg.AccountabilityGroup = "456@g.us"
+	cfg.MeetNotificationGroup = "123@g.us"
 	done := make(chan error, 1)
 	go func() { done <- runWithDependencies(ctx, cfg, deps) }()
 	startupEvents := make([]string, 0, 4)
@@ -504,7 +514,7 @@ func TestRunEnabledAPIUsesSameMonitorServiceForCommands(t *testing.T) {
 		apiStarted <- service
 		return apiDone
 	}
-	deps.startScheduler = func(_ context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _ string) <-chan struct{} {
+	deps.startScheduler = func(_ context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _, _ string) <-chan struct{} {
 		return schedulerDone
 	}
 
@@ -556,7 +566,7 @@ func TestRunRejectsConnectedClientThatIsNotLoggedIn(t *testing.T) {
 		done <- errors.New("API must not start")
 		return done
 	}
-	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 		schedulerStarted = true
 		done := make(chan struct{})
 		close(done)
@@ -594,7 +604,7 @@ func TestRunStartsComponentsAfterLoggedInEvent(t *testing.T) {
 		}
 		return apiDone
 	}
-	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 		if !client.IsLoggedIn() {
 			t.Error("scheduler started before login")
 		}
@@ -636,7 +646,7 @@ func TestRunFreshPairStartsComponentsAfterLoggedInEvent(t *testing.T) {
 	deps.startAPI = func(context.Context, config.Config, *sql.DB, utils.MessageSender, store.LIDStore, *outbound.Store, *meetmonitor.Service, *meetreminder.Service) <-chan error {
 		return apiDone
 	}
-	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 		close(schedulerStarted)
 		return schedulerDone
 	}
@@ -675,7 +685,7 @@ func TestRunContextCancellationWhileWaitingForLoginStartsNoComponents(t *testing
 		apiStarted = true
 		return nil
 	}
-	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 		schedulerStarted = true
 		return nil
 	}
@@ -721,7 +731,7 @@ func TestRunCancelsAPIBeforeSchedulerAndCleanup(t *testing.T) {
 		}()
 		return done
 	}
-	deps.startScheduler = func(ctx context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _ string) <-chan struct{} {
+	deps.startScheduler = func(ctx context.Context, _ *sql.DB, _ utils.MessageSender, _ *outbound.Store, _ *meetreminder.Store, _ *meetmonitor.Service, _, _ string) <-chan struct{} {
 		schedulerCtx = ctx
 		close(schedulerStarted)
 		done := make(chan struct{})
@@ -774,7 +784,7 @@ func TestRunAPIStartupFailureCleansUpWithoutStartingScheduler(t *testing.T) {
 		close(done)
 		return done
 	}
-	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string) <-chan struct{} {
+	deps.startScheduler = func(context.Context, *sql.DB, utils.MessageSender, *outbound.Store, *meetreminder.Store, *meetmonitor.Service, string, string) <-chan struct{} {
 		t.Error("scheduler started after API startup failure")
 		return nil
 	}
