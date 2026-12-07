@@ -462,7 +462,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 }
 .current-time-label {
   position: absolute;
-  top: -1.15rem;
+  top: -.25rem;
   left: .38rem;
   width: max-content;
   color: var(--danger);
