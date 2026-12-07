@@ -390,6 +390,18 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 				GroupID:  cfg.LocalAssistantGroup,
 				Endpoint: cfg.LocalAssistantEndpoint,
 				Model:    cfg.LocalAssistantModel,
+				Executor: func(
+					executeCtx context.Context,
+					event *events.Message,
+					command string,
+				) (bool, error) {
+					return commandManager.RouteGeneratedCommand(
+						database,
+						executeCtx,
+						event,
+						command,
+					)
+				},
 			},
 		)
 		if err != nil {

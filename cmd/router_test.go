@@ -106,13 +106,12 @@ func TestRouteMessageSupportsCaseInsensitiveBotAliases(t *testing.T) {
 	}
 }
 
-func TestRouteMessageSilentlyConsumesInvalidBotAliases(t *testing.T) {
+func TestRouteMessageLeavesUnknownBotRequestsForAssistant(t *testing.T) {
 	sender := &fakeSender{}
 	manager := NewCommandManager(sender, nil, func() {})
 
 	for _, text := range []string{
 		"bot is good or bad",
-		"Bot:",
 		"BOT unknown command",
 	} {
 		handled, err := manager.RouteMessageHandled(
@@ -123,12 +122,12 @@ func TestRouteMessageSilentlyConsumesInvalidBotAliases(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RouteMessageHandled(%q): %v", text, err)
 		}
-		if !handled {
-			t.Fatalf("invalid alias %q was not consumed", text)
+		if handled {
+			t.Fatalf("unknown bot request %q was consumed before the assistant", text)
 		}
 	}
 	if len(sender.messages) != 0 {
-		t.Fatalf("invalid aliases sent %d replies, want none", len(sender.messages))
+		t.Fatalf("unknown bot requests sent %d replies, want none", len(sender.messages))
 	}
 
 	for _, text := range []string{"robot help", "botany ping", "the bot help"} {
@@ -143,6 +142,15 @@ func TestRouteMessageSilentlyConsumesInvalidBotAliases(t *testing.T) {
 		if handled {
 			t.Fatalf("ordinary sentence %q was treated as a command", text)
 		}
+	}
+
+	handled, err := manager.RouteMessageHandled(
+		nil,
+		context.Background(),
+		messageEvent("Bot:"),
+	)
+	if err != nil || !handled {
+		t.Fatalf("empty bot alias Handle() = %v, %v; want consumed", handled, err)
 	}
 }
 

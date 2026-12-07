@@ -27,13 +27,43 @@ func (cm *CommandManager) RouteMessageHandled(
 	ctx context.Context,
 	evt *events.Message,
 ) (bool, error) {
-	info := evt.Info
-	messageText, commandShaped := normalizeCommandText(utils.ExtractText(evt))
+	rawText := strings.TrimSpace(utils.ExtractText(evt))
+	messageText, commandShaped := normalizeCommandText(rawText)
 
 	if !commandShaped {
 		return false, nil
 	}
 
+	handled, err := cm.routeCommandText(db, ctx, evt, messageText)
+	if handled || err != nil {
+		return handled, err
+	}
+	if botCommandPrefix.MatchString(rawText) {
+		return false, nil
+	}
+	return true, nil
+}
+
+func (cm *CommandManager) RouteGeneratedCommand(
+	db *sql.DB,
+	ctx context.Context,
+	evt *events.Message,
+	command string,
+) (bool, error) {
+	command = strings.TrimSpace(command)
+	if !strings.HasPrefix(command, "/") {
+		return false, nil
+	}
+	return cm.routeCommandText(db, ctx, evt, command)
+}
+
+func (cm *CommandManager) routeCommandText(
+	db *sql.DB,
+	ctx context.Context,
+	evt *events.Message,
+	messageText string,
+) (bool, error) {
+	info := evt.Info
 	for _, cmd := range cm.commands {
 		matches := cmd.Regex.FindStringSubmatch(messageText)
 		if len(matches) > 0 {
@@ -53,7 +83,7 @@ func (cm *CommandManager) RouteMessageHandled(
 			return true, cmd.Callback(db, ctx, cm.client, commandCtx, matches[1:])
 		}
 	}
-	return true, nil
+	return false, nil
 }
 
 func normalizeCommandText(text string) (string, bool) {
