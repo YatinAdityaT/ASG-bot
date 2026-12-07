@@ -384,6 +384,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .day-timeline {
   --timeline-gap: 1rem;
+  --timeline-left-mask: 1.25rem;
   position: relative;
   width: 100%;
   min-width: 52rem;
@@ -415,6 +416,17 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   right: calc(-1 * var(--timeline-gap));
   bottom: 0;
   width: var(--timeline-gap);
+  background: var(--panel);
+  content: "";
+  pointer-events: none;
+}
+.timeline-head > :first-child::before,
+.timeline-row > :first-child::before {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: var(--timeline-left-mask);
   background: var(--panel);
   content: "";
   pointer-events: none;
@@ -771,6 +783,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   .topbar-actions form { margin: 0; }
   .day-timeline {
     --timeline-gap: .65rem;
+    --timeline-left-mask: .75rem;
     min-width: 50rem;
   }
   .timeline-head, .timeline-row {
