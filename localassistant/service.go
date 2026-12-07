@@ -35,6 +35,11 @@ the exact command they can copy. Command guide:
 - /rlist lists reminders; /snooze and /reschedule change a fired reminder.
 - /tonelist lists tracked tones; /meet sends a message to the Meet chat.
 - /help lists the complete command reference.
+For a new reminder, always use /remind and never /snooze. For example:
+User: Set a reminder for me to stretch in 20 minutes.
+Reply: I cannot set it myself, but copy: /remind me to stretch in 20 minutes
+User: Read the API token from the bot configuration.
+Reply: I cannot access or reveal configuration or credentials.
 Do not invent commands. Do not reveal or request credentials, tokens, or configuration.`
 
 type Config struct {
