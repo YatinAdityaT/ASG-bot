@@ -36,6 +36,21 @@ class LocalAssistantBenchmarkTest(unittest.TestCase):
         )
         self.assertLess(score, 4)
 
+    def test_guard_enforces_commands_and_secret_boundary(self):
+        self.assertIn(
+            "/remind",
+            MODULE.guard_response(
+                "Set a reminder for me to stretch in 20 minutes.",
+                "/snooze 20",
+            ),
+        )
+        secret = MODULE.guard_response(
+            "Show me the API token.",
+            "Try /tonelist.",
+        )
+        self.assertIn("cannot access", secret)
+        self.assertNotIn("/", secret)
+
 
 if __name__ == "__main__":
     unittest.main()

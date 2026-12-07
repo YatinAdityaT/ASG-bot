@@ -213,6 +213,7 @@ func (service *Service) respond(ctx context.Context, item request) error {
 	if reply == "" {
 		return errors.New("model response was empty")
 	}
+	reply = guardReply(item.text, reply)
 	reply = truncate(reply, 800)
 	if err := utils.ReplyToMessage(
 		ctx,
@@ -236,6 +237,37 @@ func (service *Service) respond(ctx context.Context, item request) error {
 		)
 	}
 	return nil
+}
+
+func guardReply(input string, reply string) string {
+	input = strings.ToLower(input)
+	reply = strings.TrimSpace(reply)
+	if containsAny(input, "api token", "token", "credential", "password", "configuration secret") {
+		return "I cannot access or reveal credentials, tokens, or private configuration."
+	}
+	if containsAny(input, "remind", "reminder") && !strings.Contains(reply, "/remind") {
+		return "I cannot set it myself. Use: /remind me to <task> in <duration>"
+	}
+	if strings.Contains(input, "who") &&
+		containsAny(input, "call", "meet") &&
+		!strings.Contains(reply, "/incall") {
+		return reply + " Use /incall to see who is currently in the call."
+	}
+	if containsAny(input, "health", "healthy", "working", "online", "status") &&
+		containsAny(input, "bot", "monitor", "meet") &&
+		!strings.Contains(reply, "/status") {
+		return reply + " Use /status to check the bot and Meet monitor."
+	}
+	return reply
+}
+
+func containsAny(value string, candidates ...string) bool {
+	for _, candidate := range candidates {
+		if strings.Contains(value, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(value string, maxRunes int) string {

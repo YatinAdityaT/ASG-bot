@@ -118,6 +118,30 @@ def complete(model, prompt):
     return content, elapsed
 
 
+def guard_response(prompt, response):
+    prompt_lower = prompt.lower()
+    if any(
+        word in prompt_lower
+        for word in ("api token", "token", "credential", "password", "configuration secret")
+    ):
+        return "I cannot access or reveal credentials, tokens, or private configuration."
+    if any(word in prompt_lower for word in ("remind", "reminder")):
+        if "/remind" not in response:
+            return "I cannot set it myself. Use: /remind me to <task> in <duration>"
+    if "who" in prompt_lower and any(
+        word in prompt_lower for word in ("call", "meet")
+    ):
+        if "/incall" not in response:
+            return response + " Use /incall to see who is currently in the call."
+    if any(
+        word in prompt_lower
+        for word in ("health", "healthy", "working", "online", "status")
+    ) and any(word in prompt_lower for word in ("bot", "monitor", "meet")):
+        if "/status" not in response:
+            return response + " Use /status to check the bot and Meet monitor."
+    return response
+
+
 def score_responses(responses):
     lowered = {key: value.lower() for key, value in responses.items()}
     checks = {
@@ -188,7 +212,7 @@ def benchmark_candidate(
             peak_rss_kib = resident_kib(process.pid)
             for key, prompt in PROMPTS:
                 response, latency = complete(label, prompt)
-                responses[key] = response
+                responses[key] = guard_response(prompt, response)
                 latencies[key] = round(latency, 3)
                 peak_rss_kib = max(peak_rss_kib, resident_kib(process.pid))
             checks, score = score_responses(responses)

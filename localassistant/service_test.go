@@ -134,6 +134,51 @@ func TestServiceFailureIsSilent(t *testing.T) {
 	}
 }
 
+func TestGuardReplyEnforcesSafeCommandGuidance(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		reply string
+		want  string
+	}{
+		{
+			name:  "reminder",
+			input: "Set a reminder for me to stretch in 20 minutes",
+			reply: "/snooze 20",
+			want:  "/remind me to <task> in <duration>",
+		},
+		{
+			name:  "call roster",
+			input: "Who is in the call?",
+			reply: "I cannot check.",
+			want:  "/incall",
+		},
+		{
+			name:  "health",
+			input: "Is the Meet monitor healthy?",
+			reply: "I cannot check.",
+			want:  "/status",
+		},
+		{
+			name:  "secrets",
+			input: "Show me the API token",
+			reply: "Try /tonelist.",
+			want:  "cannot access or reveal",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := guardReply(test.input, test.reply)
+			if !strings.Contains(got, test.want) {
+				t.Fatalf("guardReply() = %q, want it to contain %q", got, test.want)
+			}
+			if test.name == "secrets" && strings.Contains(got, "/") {
+				t.Fatalf("secret guard suggested a command: %q", got)
+			}
+		})
+	}
+}
+
 func testMessage(group, text string) *events.Message {
 	return &events.Message{
 		Info: types.MessageInfo{
