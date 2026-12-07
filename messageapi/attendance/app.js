@@ -320,13 +320,11 @@
     }
 
     const now = state.generatedAt;
-    if (now >= range.from && now < range.to) {
+    if (showLabels && now >= range.from && now < range.to) {
       const marker = element('div', 'current-time-marker');
       marker.style.left = `${((now - range.from) / DAY) * 100}%`;
       marker.setAttribute('aria-label', `Current time ${timeLabel.format(now)}`);
-      if (showLabels) {
-        marker.append(element('span', 'current-time-label', `Now ${timeLabel.format(now)}`));
-      }
+      marker.append(element('span', 'current-time-label', `Now ${timeLabel.format(now)}`));
       track.append(marker);
     }
   };

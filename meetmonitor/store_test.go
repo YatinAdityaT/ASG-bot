@@ -144,7 +144,11 @@ func TestMonitorDowntimeTracksHeartbeatGaps(t *testing.T) {
 		func() bool { return true },
 		func() time.Time { return start.Add(3 * time.Minute) },
 	)
-	gaps, err := service.MonitorDowntime(ctx, start, start.Add(4*time.Minute))
+	gaps, err := service.MonitorDowntime(
+		ctx,
+		start.Add(-time.Hour),
+		start.Add(4*time.Minute),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

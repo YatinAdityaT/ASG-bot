@@ -305,8 +305,14 @@ func (s *Service) MonitorDowntime(
 		onlineThrough = state.LastHeartbeatAt.UTC()
 	}
 
-	cursor := from
 	gaps := make([]MonitorAvailabilitySpan, 0)
+	if len(online) == 0 {
+		return gaps, nil
+	}
+	cursor := online[0].StartedAt.UTC()
+	if cursor.Before(from) {
+		cursor = from
+	}
 	for _, span := range online {
 		start := span.StartedAt.UTC()
 		if start.Before(from) {
