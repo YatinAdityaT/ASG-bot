@@ -383,6 +383,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 }
 
 .day-timeline {
+  --timeline-gap: 1rem;
   position: relative;
   width: 100%;
   min-width: 52rem;
@@ -406,6 +407,17 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   flex-direction: row;
   flex-wrap: wrap;
   gap: .05rem .4rem;
+}
+.timeline-head > :first-child::after,
+.timeline-row > :first-child::after {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--timeline-gap));
+  bottom: 0;
+  width: var(--timeline-gap);
+  background: var(--panel);
+  content: "";
+  pointer-events: none;
 }
 
 .timeline-head { color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
@@ -739,9 +751,22 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   .live-status { justify-items: start; }
   .profile-form { grid-template-columns: 1fr; }
   .profile-form label, .profile-form button { grid-column: 1; }
-  .topbar { align-items: flex-start; }
-  .topbar-actions { align-items: flex-end; flex-direction: column; }
-  .day-timeline { min-width: 50rem; }
+  .topbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .topbar-actions {
+    align-items: center;
+    justify-content: flex-end;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .topbar-actions form { margin: 0; }
+  .day-timeline {
+    --timeline-gap: .65rem;
+    min-width: 50rem;
+  }
   .timeline-head, .timeline-row {
     grid-template-columns: 7rem minmax(0, 1fr);
     gap: .65rem;
@@ -752,7 +777,19 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 @media (max-width: 480px) {
   .topbar, main { width: min(100% - 1rem, 1180px); }
   .topbar { padding-top: 1.25rem; }
-  .topbar-actions { gap: .45rem; }
+  .topbar-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) 2.6rem minmax(0, 1fr);
+    gap: .45rem;
+  }
+  .topbar-actions .button-link,
+  .topbar-actions form,
+  .topbar-actions form button {
+    width: 100%;
+  }
+  .topbar-actions .button-link { justify-content: center; }
+  .brand-mark { font-size: 3rem; }
   .page-intro { align-items: flex-start; }
   .view-switcher { display: grid; grid-template-columns: repeat(4, 1fr); }
   .summary-grid, .year-grid { grid-template-columns: 1fr; }
