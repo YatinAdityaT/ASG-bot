@@ -400,6 +400,13 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   padding-right: .5rem;
   background: var(--panel);
 }
+.timeline-row > :first-child {
+  align-items: center;
+  justify-content: flex-start;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: .05rem .4rem;
+}
 
 .timeline-head { color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .hours {
@@ -420,13 +427,13 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 }
 
 .timeline-row {
-  min-height: 5.4rem;
-  padding: .55rem 0;
+  min-height: 3.35rem;
+  padding: .3rem 0;
   border-top: 1px solid var(--grid-line);
 }
 
 .person-name { font-size: .95rem; font-weight: 400; }
-.person-total { display: block; margin-top: .25rem; color: var(--muted); font-size: .76rem; }
+.person-total { color: var(--muted); font-size: .76rem; white-space: nowrap; }
 
 .timeline-track {
   position: relative;
@@ -739,7 +746,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
     grid-template-columns: 7rem minmax(0, 1fr);
     gap: .65rem;
   }
-  .timeline-row { min-height: 4.4rem; }
+  .timeline-row { min-height: 3.2rem; }
 }
 
 @media (max-width: 480px) {
