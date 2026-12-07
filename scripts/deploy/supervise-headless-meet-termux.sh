@@ -62,13 +62,111 @@ fi
 printf '%s' "$$" >"$pid_path"
 
 runner_pid=""
+browser_script="$deploy_root/scripts/deploy/headless-meet-browser.sh"
+xvfb_pid_path="$runtime_dir/xvfb.pid"
+chromium_pid_path="$runtime_dir/chromium.pid"
+
+process_command() {
+    local pid="$1"
+    [[ -r "/proc/$pid/cmdline" ]] || return 1
+    tr '\0' ' ' <"/proc/$pid/cmdline"
+}
+
+matching_processes() {
+    local needle="$1" process_path pid command_line
+    for process_path in /proc/[0-9]*; do
+        pid="${process_path##*/}"
+        [[ "$pid" != "$$" ]] || continue
+        command_line="$(process_command "$pid" 2>/dev/null || true)"
+        [[ "$command_line" == *"$needle"* ]] && printf '%s\n' "$pid"
+    done
+}
+
+terminate_process() {
+    local pid="$1" description="$2" use_group="${3:-false}"
+    local stopped=false
+    [[ "$pid" =~ ^[0-9]+$ ]] || return
+    if [[ "$use_group" == "true" ]]; then
+        kill -TERM -- "-$pid" 2>/dev/null ||
+            kill -TERM "$pid" 2>/dev/null || return
+    else
+        kill -TERM "$pid" 2>/dev/null || return
+    fi
+    for _ in {1..30}; do
+        if [[ "$use_group" == "true" ]]; then
+            kill -0 -- "-$pid" 2>/dev/null || {
+                stopped=true
+                break
+            }
+        elif ! kill -0 "$pid" 2>/dev/null; then
+            stopped=true
+            break
+        fi
+        sleep 0.2
+    done
+    if [[ "$stopped" != "true" ]]; then
+        if [[ "$use_group" == "true" ]]; then
+            kill -KILL -- "-$pid" 2>/dev/null ||
+                kill -KILL "$pid" 2>/dev/null || true
+        else
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    fi
+    log "Stopped orphaned headless Meet $description PID $pid."
+}
+
+cleanup_orphaned_monitor() {
+    local pid command_line
+    local -a runner_pids=() residual_pids=()
+
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && runner_pids+=("$pid")
+    done < <(matching_processes "$browser_script")
+    for pid in "${runner_pids[@]}"; do
+        log "Found orphaned headless Meet runner PID $pid."
+        terminate_process "$pid" "process group" true
+    done
+
+    for pid_path in "$xvfb_pid_path" "$chromium_pid_path"; do
+        pid="$(read_pid "$pid_path" 2>/dev/null || true)"
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        command_line="$(process_command "$pid" 2>/dev/null || true)"
+        if [[ "$pid_path" == "$xvfb_pid_path" &&
+              "$command_line" == *"Xvfb :99"* ]] ||
+           [[ "$pid_path" == "$chromium_pid_path" &&
+              "$command_line" == *"--user-data-dir=$headless_root/profile"* ]]; then
+            residual_pids+=("$pid")
+        fi
+    done
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && residual_pids+=("$pid")
+    done < <(matching_processes "Xvfb :99")
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && residual_pids+=("$pid")
+    done < <(matching_processes "--user-data-dir=$headless_root/profile")
+    for pid in "${residual_pids[@]}"; do
+        kill -0 "$pid" 2>/dev/null || continue
+        terminate_process "$pid" "residual process"
+    done
+
+    rm -f "$runner_pid_path" "$xvfb_pid_path" "$chromium_pid_path"
+    if ! matching_processes "Xvfb :99" | grep -q .; then
+        if [[ -e "${TMPDIR:-/tmp}/.X99-lock" ||
+              -e "${TMPDIR:-/tmp}/.X11-unix/X99" ]]; then
+            rm -f "${TMPDIR:-/tmp}/.X99-lock" \
+                "${TMPDIR:-/tmp}/.X11-unix/X99"
+            log "Removed stale Xvfb display lock for :99."
+        fi
+    fi
+}
+
 stop_runner() {
     [[ -n "$runner_pid" ]] || runner_pid="$(read_pid "$runner_pid_path" 2>/dev/null || true)"
-    if [[ "$runner_pid" =~ ^[0-9]+$ ]] && kill -0 "$runner_pid" 2>/dev/null; then
+    if [[ "$runner_pid" =~ ^[0-9]+$ ]]; then
         kill -TERM -- "-$runner_pid" 2>/dev/null ||
             kill -TERM "$runner_pid" 2>/dev/null || true
         for _ in {1..30}; do
-            kill -0 "$runner_pid" 2>/dev/null || break
+            kill -0 -- "-$runner_pid" 2>/dev/null || break
             sleep 0.2
         done
         kill -KILL -- "-$runner_pid" 2>/dev/null ||
@@ -82,7 +180,17 @@ cleanup() {
     stop_runner
     rm -f "$pid_path"
 }
-trap cleanup EXIT INT TERM
+shutdown() {
+    exit 0
+}
+trap cleanup EXIT
+trap shutdown INT TERM
+
+cleanup_orphaned_monitor
+if [[ "${ASG_HEADLESS_CLEANUP_ONLY:-false}" == "true" ]]; then
+    log "Headless Meet orphan cleanup completed."
+    exit 0
+fi
 
 for required in \
     "$config_path" \
@@ -115,6 +223,7 @@ cdp_url="http://127.0.0.1:9222/json/list"
 companion_clicker="$deploy_root/scripts/deploy/click-headless-companion.py"
 
 start_runner() {
+    cleanup_orphaned_monitor
     setsid "$deploy_root/scripts/deploy/run-headless-meet-termux.sh" \
         --deploy-root "$deploy_root" \
         --state-root "$state_root" \

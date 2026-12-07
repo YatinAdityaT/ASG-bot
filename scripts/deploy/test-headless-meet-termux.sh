@@ -80,6 +80,12 @@ assert (root / "headless" / ".source-id").read_text()
 PY
 
 initial_source_id="$(tr -d '[:space:]' <"$temporary/headless/.source-id")"
+initial_mobile_source_id="$(
+    tr -d '[:space:]' <"$temporary/mobile/.source-id"
+)"
+[[ "$initial_mobile_source_id" == *:* ]]
+[[ "$initial_mobile_source_id" != *:*:* ]]
+[[ "$initial_source_id" == *:*:* ]]
 python - "$temporary/config.local.json" <<'PY'
 import json
 import pathlib
@@ -116,6 +122,17 @@ bash "$script_dir/sync-meet-monitor-termux.sh" \
     --headless-destination "$temporary/headless"
 [[ "$(tr -d '[:space:]' <"$temporary/headless/.source-id")" != \
     "$initial_source_id" ]]
+
+setsid bash -c 'exec -a "$1" sleep 60' \
+    _ "$deploy_root/scripts/deploy/headless-meet-browser.sh" &
+orphan_pid=$!
+sleep 0.2
+ASG_HEADLESS_CLEANUP_ONLY=true \
+    bash "$script_dir/supervise-headless-meet-termux.sh" \
+        --deploy-root "$deploy_root" \
+        --state-root "$temporary"
+wait "$orphan_pid" 2>/dev/null || true
+! kill -0 "$orphan_pid" 2>/dev/null
 
 mkdir -p "$temporary/headless-meet/extension"
 cp -R "$temporary/headless/." "$temporary/headless-meet/extension/"

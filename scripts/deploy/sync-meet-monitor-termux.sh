@@ -74,18 +74,31 @@ extension_hash="$(
     )
 )" || exit 1
 extension_hash="$(printf '%s' "$extension_hash" | sha256sum | cut -d' ' -f1)"
+headless_runtime_hash="$(
+    cd "$deploy_root"
+    sha256sum \
+        scripts/deploy/click-headless-companion.py \
+        scripts/deploy/headless-meet-browser.sh \
+        scripts/deploy/run-headless-meet-termux.sh \
+        scripts/deploy/supervise-headless-meet-termux.sh
+)" || exit 1
+headless_runtime_hash="$(
+    printf '%s' "$headless_runtime_hash" | sha256sum | cut -d' ' -f1
+)"
 api_config_hash="$(
     printf '%s\0%s\0%s' "$api_enabled" "$api_addr" "$api_token" |
         sha256sum |
         cut -d' ' -f1
 )"
-source_id="$extension_hash:$api_config_hash"
+mobile_source_id="$extension_hash:$api_config_hash"
+headless_source_id="$extension_hash:$headless_runtime_hash:$api_config_hash"
 
 sync_bundle() {
     local bundle_destination="$1"
     local selected_manifest="$2"
     local generation_prefix="$3"
     local label="$4"
+    local source_id="$5"
     if [[ -f "$bundle_destination/.source-id" ]] &&
         [[ "$(cat "$bundle_destination/.source-id")" == "$source_id" ]]; then
         return
@@ -141,6 +154,9 @@ PY
     echo "$label Meet Monitor synced to $bundle_destination"
 }
 
-sync_bundle "$destination" "$mobile_manifest" "mobile" "Mobile"
-sync_bundle "$headless_destination" "$desktop_manifest" "headless" "Headless"
+sync_bundle \
+    "$destination" "$mobile_manifest" "mobile" "Mobile" "$mobile_source_id"
+sync_bundle \
+    "$headless_destination" "$desktop_manifest" "headless" "Headless" \
+    "$headless_source_id"
 chmod -R go-rwx "$headless_destination" 2>/dev/null || true
