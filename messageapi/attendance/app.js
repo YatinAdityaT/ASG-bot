@@ -294,7 +294,7 @@
     const card = element('article', 'summary-card');
     card.append(
       element('div', 'value', String(people.size)),
-      element('div', 'label', 'People seen')
+      element('div', 'label', 'people joined in today')
     );
     summary.replaceChildren(card);
   };

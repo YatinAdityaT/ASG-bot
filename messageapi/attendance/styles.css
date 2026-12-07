@@ -525,7 +525,6 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   height: 1.22rem;
   border-radius: .15rem;
   box-shadow: none;
-  cursor: help;
   transition: opacity .12s ease, outline-color .12s ease, transform .12s ease;
 }
 
