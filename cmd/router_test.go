@@ -154,9 +154,12 @@ func TestRouteMessageLeavesUnknownBotRequestsForAssistant(t *testing.T) {
 	}
 }
 
-func TestBotAliasPreservesAdminAuthorization(t *testing.T) {
+func TestBotAliasCannotInvokeDestructiveAdminCommand(t *testing.T) {
 	sender := &fakeSender{}
-	manager := NewCommandManager(sender, nil, func() {})
+	shutdownCalled := false
+	manager := NewCommandManager(sender, []string{"456"}, func() {
+		shutdownCalled = true
+	})
 
 	handled, err := manager.RouteMessageHandled(
 		nil,
@@ -166,11 +169,14 @@ func TestBotAliasPreservesAdminAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !handled {
-		t.Fatal("admin alias was not consumed")
+	if handled {
+		t.Fatal("destructive admin alias was executed instead of being left for the safe assistant")
 	}
-	if got := sentText(t, sender); !strings.Contains(got, "permission") {
-		t.Fatalf("admin alias denial = %q", got)
+	if shutdownCalled {
+		t.Fatal("destructive admin alias shut down the bot")
+	}
+	if len(sender.messages) != 0 {
+		t.Fatalf("destructive admin alias sent %d replies", len(sender.messages))
 	}
 }
 
