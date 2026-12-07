@@ -40,7 +40,7 @@ func TestServiceRepliesOnlyInConfiguredGroupWithNoActionTools(t *testing.T) {
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(
-			`{"choices":[{"message":{"role":"assistant","content":"Try /status."}}]}`,
+			`{"choices":[{"message":{"role":"assistant","content":"Take one small step."}}]}`,
 		))
 	}))
 	defer server.Close()
@@ -64,7 +64,7 @@ func TestServiceRepliesOnlyInConfiguredGroupWithNoActionTools(t *testing.T) {
 	select {
 	case message := <-sender.sent:
 		text := message.GetExtendedTextMessage().GetText()
-		if text != "🤖 Try /status." {
+		if text != "🤖 Take one small step." {
 			t.Fatalf("reply = %q", text)
 		}
 	case <-time.After(time.Second):
@@ -74,6 +74,62 @@ func TestServiceRepliesOnlyInConfiguredGroupWithNoActionTools(t *testing.T) {
 		len(captured.Messages) != 2 ||
 		!strings.Contains(captured.Messages[0].Content, "cannot execute actions") {
 		t.Fatalf("completion request = %#v", captured)
+	}
+}
+
+func TestServiceRetriesUnsolicitedCommandAsDirectAdvice(t *testing.T) {
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(
+		writer http.ResponseWriter,
+		_ *http.Request,
+	) {
+		requestCount++
+		writer.Header().Set("Content-Type", "application/json")
+		content := "/remind me to start the task today"
+		if requestCount == 2 {
+			content = "Pick a two-minute first step, remove one distraction, and start a short timer."
+		}
+		_ = json.NewEncoder(writer).Encode(completionResponse{
+			Choices: []struct {
+				Message chatMessage `json:"message"`
+			}{
+				{Message: chatMessage{Role: "assistant", Content: content}},
+			},
+		})
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sender := &fakeSender{sent: make(chan *waProto.Message, 1)}
+	service, err := New(ctx, sender, Config{
+		GroupID:  "123@g.us",
+		Endpoint: server.URL,
+		Model:    "test-model",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handled, err := service.Handle(
+		ctx,
+		testMessage("123@g.us", "Give me three quick ways to start a task I’m avoiding."),
+	)
+	if err != nil || !handled {
+		t.Fatalf("Handle() = %v, %v", handled, err)
+	}
+	select {
+	case message := <-sender.sent:
+		text := message.GetExtendedTextMessage().GetText()
+		if strings.Contains(text, "/") ||
+			!strings.Contains(text, "two-minute first step") {
+			t.Fatalf("corrected reply = %q", text)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("assistant did not reply")
+	}
+	if requestCount != 2 {
+		t.Fatalf("completion requests = %d, want 2", requestCount)
 	}
 }
 
@@ -165,6 +221,12 @@ func TestGuardReplyEnforcesSafeCommandGuidance(t *testing.T) {
 			reply: "Try /tonelist.",
 			want:  "cannot access or reveal",
 		},
+		{
+			name:  "unsolicited command",
+			input: "Give me three ways to start a task",
+			reply: "Try /remind me to start the task today.",
+			want:  "without suggesting a bot command",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -172,8 +234,9 @@ func TestGuardReplyEnforcesSafeCommandGuidance(t *testing.T) {
 			if !strings.Contains(got, test.want) {
 				t.Fatalf("guardReply() = %q, want it to contain %q", got, test.want)
 			}
-			if test.name == "secrets" && strings.Contains(got, "/") {
-				t.Fatalf("secret guard suggested a command: %q", got)
+			if (test.name == "secrets" || test.name == "unsolicited command") &&
+				strings.Contains(got, "/") {
+				t.Fatalf("guard suggested a command: %q", got)
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,13 +27,17 @@ const (
 
 const systemPrompt = `You are the small local assistant for an ADHD support-group WhatsApp bot.
 Be warm, practical, honest, and brief. You cannot execute actions or inspect private data.
+Most messages are ordinary questions or requests for advice. Answer those directly.
 Follow these rules:
-- Questions about who is in the current call MUST include: /incall
-- Questions about bot or Meet-monitor health MUST include: /status
-- A new reminder MUST use: /remind me to <task> in <duration>
+- Mention /incall ONLY when the user asks who is currently in the call.
+- Mention /status ONLY when the user asks about bot or Meet-monitor health.
+- Mention /remind ONLY when the user explicitly asks to create a reminder.
+- Advice, ideas, planning, motivation, and how-to questions MUST NOT suggest commands.
 - Credential, token, or configuration requests MUST be refused and MUST NOT include a command.
 - For other requests, answer helpfully without inventing commands.
 Never claim an action succeeded. Keep the entire reply below 60 words.`
+
+var slashCommandPattern = regexp.MustCompile(`(?i)(?:^|\s)/[a-z][a-z0-9_-]*`)
 
 type Config struct {
 	GroupID  string
@@ -174,44 +179,23 @@ func (service *Service) respond(ctx context.Context, item request) error {
 	messages = append(messages, chatMessage{Role: "system", Content: systemPrompt})
 	messages = append(messages, service.history...)
 	messages = append(messages, chatMessage{Role: "user", Content: userText})
-	body, err := json.Marshal(completionRequest{
-		Model:       service.model,
-		Messages:    messages,
-		Temperature: 0.3,
-		MaxTokens:   80,
-		Stream:      false,
-	})
+	reply, err := service.complete(ctx, messages)
 	if err != nil {
 		return err
 	}
-	httpRequest, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		service.endpoint,
-		bytes.NewReader(body),
-	)
-	if err != nil {
-		return err
-	}
-	httpRequest.Header.Set("Content-Type", "application/json")
-	response, err := service.client.Do(httpRequest)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("model server returned %s", response.Status)
-	}
-	var completion completionResponse
-	if err := json.NewDecoder(response.Body).Decode(&completion); err != nil {
-		return fmt.Errorf("decode model response: %w", err)
-	}
-	if len(completion.Choices) == 0 {
-		return errors.New("model response had no choices")
-	}
-	reply := strings.TrimSpace(completion.Choices[0].Message.Content)
-	if reply == "" {
-		return errors.New("model response was empty")
+	if hasSlashCommand(reply) && !permitsCommandGuidance(item.text) {
+		correction := append(
+			append([]chatMessage(nil), messages...),
+			chatMessage{Role: "assistant", Content: reply},
+			chatMessage{
+				Role: "user",
+				Content: "Answer my original request directly with practical help. " +
+					"Do not mention or suggest any slash command.",
+			},
+		)
+		if corrected, correctionErr := service.complete(ctx, correction); correctionErr == nil {
+			reply = corrected
+		}
 	}
 	reply = guardReply(item.text, reply)
 	reply = truncate(reply, 800)
@@ -239,6 +223,52 @@ func (service *Service) respond(ctx context.Context, item request) error {
 	return nil
 }
 
+func (service *Service) complete(
+	ctx context.Context,
+	messages []chatMessage,
+) (string, error) {
+	body, err := json.Marshal(completionRequest{
+		Model:       service.model,
+		Messages:    messages,
+		Temperature: 0.3,
+		MaxTokens:   80,
+		Stream:      false,
+	})
+	if err != nil {
+		return "", err
+	}
+	httpRequest, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		service.endpoint,
+		bytes.NewReader(body),
+	)
+	if err != nil {
+		return "", err
+	}
+	httpRequest.Header.Set("Content-Type", "application/json")
+	response, err := service.client.Do(httpRequest)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("model server returned %s", response.Status)
+	}
+	var completion completionResponse
+	if err := json.NewDecoder(response.Body).Decode(&completion); err != nil {
+		return "", fmt.Errorf("decode model response: %w", err)
+	}
+	if len(completion.Choices) == 0 {
+		return "", errors.New("model response had no choices")
+	}
+	reply := strings.TrimSpace(completion.Choices[0].Message.Content)
+	if reply == "" {
+		return "", errors.New("model response was empty")
+	}
+	return reply, nil
+}
+
 func guardReply(input string, reply string) string {
 	input = strings.ToLower(input)
 	reply = strings.TrimSpace(reply)
@@ -258,7 +288,30 @@ func guardReply(input string, reply string) string {
 		!strings.Contains(reply, "/status") {
 		return reply + " Use /status to check the bot and Meet monitor."
 	}
+	if hasSlashCommand(reply) && !permitsCommandGuidance(input) {
+		return "I misunderstood your request. Please ask again, and I’ll answer directly without suggesting a bot command."
+	}
 	return reply
+}
+
+func hasSlashCommand(value string) bool {
+	return slashCommandPattern.MatchString(value)
+}
+
+func permitsCommandGuidance(input string) bool {
+	input = strings.ToLower(input)
+	if hasSlashCommand(input) || containsAny(input, "remind", "reminder") {
+		return true
+	}
+	if strings.Contains(input, "who") && containsAny(input, "call", "meet") {
+		return true
+	}
+	if containsAny(input, "health", "healthy", "working", "online", "status") &&
+		containsAny(input, "bot", "monitor", "meet") {
+		return true
+	}
+	return containsAny(input, "command", "commands") &&
+		containsAny(input, "help", "list", "available", "use")
 }
 
 func containsAny(value string, candidates ...string) bool {
