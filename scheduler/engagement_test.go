@@ -326,8 +326,8 @@ func TestEngagementProviderDoesNotCatchUpExpiredMorningSlot(t *testing.T) {
 	}
 }
 
-func TestEngagementProviderSendsOneTrialStreakImageToTestingGroup(t *testing.T) {
-	now := time.Date(2026, 12, 7, 11, 30, 0, 0, time.FixedZone("IST", 19800))
+func TestEngagementProviderSendsMWFStreakImageWithMentions(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 5, 0, 0, time.FixedZone("IST", 19800))
 	database, jobs := engagementFixture(t, now)
 	addEngagementPerson(
 		t, database, "yatin", "Yatin",
@@ -351,8 +351,9 @@ func TestEngagementProviderSendsOneTrialStreakImageToTestingGroup(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tasks) != 1 || tasks[0].ID() != streakImageTrialKey {
-		t.Fatalf("trial tasks = %#v", tasks)
+	if len(tasks) != 1 ||
+		tasks[0].ID() != "engagement-streak-image-2026-12-07-0540" {
+		t.Fatalf("MWF image tasks = %#v", tasks)
 	}
 	sender := &fakeStreakImageSender{}
 	if err := tasks[0].Run(context.Background(), sender); err != nil {
@@ -363,8 +364,14 @@ func TestEngagementProviderSendsOneTrialStreakImageToTestingGroup(t *testing.T) 
 		sender.messages[0].GetImageMessage() == nil ||
 		!strings.Contains(
 			sender.messages[0].GetImageMessage().GetCaption(),
-			"testing only",
-		) {
+			"MON/WED/FRI STREAK CHECK-IN",
+		) ||
+		!strings.Contains(
+			sender.messages[0].GetImageMessage().GetCaption(),
+			"@916355442207",
+		) ||
+		len(sender.messages[0].GetImageMessage().
+			GetContextInfo().GetMentionedJID()) != 1 {
 		t.Fatalf("sent image = %#v to %s", sender.messages, sender.to)
 	}
 	if !bytes.HasPrefix(sender.uploaded, []byte{0x89, 'P', 'N', 'G'}) {
@@ -375,7 +382,7 @@ func TestEngagementProviderSendsOneTrialStreakImageToTestingGroup(t *testing.T) 
 		t.Fatal(err)
 	}
 	if len(tasks) != 0 {
-		t.Fatalf("duplicate trial tasks = %#v", tasks)
+		t.Fatalf("duplicate MWF image tasks = %#v", tasks)
 	}
 }
 

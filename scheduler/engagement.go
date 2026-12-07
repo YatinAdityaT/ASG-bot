@@ -118,12 +118,14 @@ func (p *EngagementProvider) GetDueTasks(
 	if loneTask != nil {
 		tasks = append(tasks, loneTask)
 	}
-	inviteTask, err := p.invitationTask(ctx, roster, now)
-	if err != nil {
-		return nil, err
-	}
-	if inviteTask != nil {
-		tasks = append(tasks, inviteTask)
+	if p.imageGroup == "" {
+		inviteTask, err := p.invitationTask(ctx, roster, now)
+		if err != nil {
+			return nil, err
+		}
+		if inviteTask != nil {
+			tasks = append(tasks, inviteTask)
+		}
 	}
 	imageTask, err := p.streakImageTask(ctx, roster, now)
 	if err != nil {

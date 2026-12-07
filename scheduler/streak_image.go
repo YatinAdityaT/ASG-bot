@@ -24,8 +24,6 @@ import (
 	"whatsappBot/utils"
 )
 
-const streakImageTrialKey = "engagement-streak-image-trial-v1"
-
 type imageUploader interface {
 	Upload(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 }
@@ -37,12 +35,13 @@ type streakImageTask struct {
 	caption  string
 	title    string
 	members  []engagementMember
+	mentions []string
 	dueAt    time.Time
 }
 
 func (p *EngagementProvider) streakImageTask(
 	ctx context.Context,
-	_ meetmonitor.CallRoster,
+	roster meetmonitor.CallRoster,
 	now time.Time,
 ) (ScheduledTask, error) {
 	if p.imageGroup == "" {
@@ -52,35 +51,22 @@ func (p *EngagementProvider) streakImageTask(
 		return nil, fmt.Errorf("invalid streak image group: %w", err)
 	}
 
-	key := streakImageTrialKey
-	title := "STREAK IMAGE PREVIEW"
-	caption := "🧪 MON/WED/FRI streak image preview (testing only)"
-	dueAt := now
-	delivered, err := engagementDeliveryExists(ctx, p.database, key)
-	if err != nil {
-		return nil, err
+	localNow := now.In(engagementLocation)
+	if !isEngagementInvitationDay(localNow) {
+		return nil, nil
 	}
-	if delivered {
-		localNow := now.In(engagementLocation)
-		if !isEngagementInvitationDay(localNow) {
-			return nil, nil
-		}
-		slot, scheduled := currentEngagementSlot(localNow)
-		if slot == nil {
-			return nil, nil
-		}
-		key = fmt.Sprintf(
-			"engagement-streak-image-%s-%04d",
-			localNow.Format("2006-01-02"),
-			slot.minutes,
-		)
-		delivered, err = engagementDeliveryExists(ctx, p.database, key)
-		if err != nil || delivered {
-			return nil, err
-		}
-		title = "MON WED FRI STREAKS"
-		caption = "🧪 MON/WED/FRI streak image (testing only)"
-		dueAt = scheduled.UTC()
+	slot, scheduled := currentEngagementSlot(localNow)
+	if slot == nil {
+		return nil, nil
+	}
+	key := fmt.Sprintf(
+		"engagement-streak-image-%s-%04d",
+		localNow.Format("2006-01-02"),
+		slot.minutes,
+	)
+	delivered, err := engagementDeliveryExists(ctx, p.database, key)
+	if err != nil || delivered {
+		return nil, err
 	}
 
 	members, err := p.activeMembers(ctx, now, map[string]struct{}{})
@@ -90,14 +76,26 @@ func (p *EngagementProvider) streakImageTask(
 	if len(members) == 0 {
 		return nil, nil
 	}
+	invitees, err := p.activeMembers(ctx, now, p.currentUsernames(ctx, roster))
+	if err != nil {
+		return nil, err
+	}
+	caption := "📅 MON/WED/FRI STREAK CHECK-IN"
+	if mentions := memberMentionList(invitees, false); mentions != "" {
+		caption += "\n" + mentions +
+			" — join the call and keep your momentum going!"
+	} else {
+		caption += "\nKeep showing up and keep the streak going!"
+	}
 	return &streakImageTask{
 		database: p.database,
 		group:    p.imageGroup,
 		key:      key,
 		caption:  caption,
-		title:    title,
+		title:    "MON WED FRI STREAKS",
 		members:  members,
-		dueAt:    dueAt,
+		mentions: memberJIDs(invitees),
+		dueAt:    scheduled.UTC(),
 	}, nil
 }
 
@@ -134,6 +132,9 @@ func (task *streakImageTask) Run(
 		Caption:       proto.String(task.caption),
 		Width:         &width,
 		Height:        &height,
+		ContextInfo: &waProto.ContextInfo{
+			MentionedJID: task.mentions,
+		},
 	}}
 	if _, err = sender.SendMessage(
 		ctx,
