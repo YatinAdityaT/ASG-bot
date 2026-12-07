@@ -319,14 +319,6 @@
       track.append(overlay);
     }
 
-    const now = state.generatedAt;
-    if (showLabels && now >= range.from && now < range.to) {
-      const marker = element('div', 'current-time-marker');
-      marker.style.left = `${((now - range.from) / DAY) * 100}%`;
-      marker.setAttribute('aria-label', `Current time ${timeLabel.format(now)}`);
-      marker.append(element('span', 'current-time-label', `Now ${timeLabel.format(now)}`));
-      track.append(marker);
-    }
   };
 
   const emptyState = () => {
@@ -336,7 +328,7 @@
   const renderDay = range => {
     hideSegmentTooltip();
     const groups = groupByName(filteredSpans());
-    const fragment = document.createDocumentFragment();
+    const dayTimeline = element('div', 'day-timeline');
     const head = element('div', 'timeline-head');
     head.append(element('div', '', 'Person'));
     const hours = element('div', 'hours');
@@ -345,7 +337,7 @@
     }
     addDayContext(hours, range, true);
     head.append(hours);
-    fragment.append(head);
+    dayTimeline.append(head);
 
     if (!groups.length) {
       const row = element('div', 'timeline-row empty-timeline-row');
@@ -353,7 +345,7 @@
       const track = element('div', 'timeline-track');
       addDayContext(track, range);
       row.append(track);
-      fragment.append(row);
+      dayTimeline.append(row);
     }
 
     for (const [name, spans] of groups) {
@@ -406,9 +398,29 @@
         track.append(bar);
       }
       row.append(identity, track);
-      fragment.append(row);
+      dayTimeline.append(row);
     }
-    calendar.replaceChildren(fragment);
+
+    const now = state.generatedAt;
+    let nowLine = null;
+    if (now >= range.from && now < range.to) {
+      nowLine = element('div', 'day-current-time-line');
+      nowLine.setAttribute('aria-label', `Current time ${timeLabel.format(now)}`);
+      nowLine.append(element('span', 'current-time-label', `Now ${timeLabel.format(now)}`));
+      dayTimeline.append(nowLine);
+    }
+    calendar.replaceChildren(dayTimeline);
+    if (nowLine) {
+      requestAnimationFrame(() => {
+        const containerRect = dayTimeline.getBoundingClientRect();
+        const hoursRect = hours.getBoundingClientRect();
+        const fraction = (now - range.from) / DAY;
+        const top = hoursRect.top - containerRect.top + 16;
+        nowLine.style.left = `${hoursRect.left - containerRect.left + hoursRect.width * fraction}px`;
+        nowLine.style.top = `${top}px`;
+        nowLine.style.height = `${Math.max(0, dayTimeline.scrollHeight - top)}px`;
+      });
+    }
   };
 
   const dayStart = date => {

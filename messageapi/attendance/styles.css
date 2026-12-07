@@ -380,6 +380,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   gap: 1rem;
 }
 
+.day-timeline { position: relative; }
+
 .timeline-head { color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .hours {
   position: relative;
@@ -440,16 +442,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   line-height: 1.45rem;
 }
 
-.current-time-marker {
+.day-current-time-line {
   position: absolute;
-  top: -.2rem;
-  bottom: -.2rem;
-  z-index: 3;
+  z-index: 4;
   width: 2px;
   background: var(--danger);
   pointer-events: none;
 }
-.current-time-marker::before {
+.day-current-time-line::before {
   position: absolute;
   top: -.14rem;
   left: 50%;
@@ -460,13 +460,9 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   content: "";
   transform: translateX(-50%);
 }
-.hours .current-time-marker {
-  top: 1rem;
-  bottom: 0;
-}
 .current-time-label {
   position: absolute;
-  top: 1.5rem;
+  top: -1.15rem;
   left: .38rem;
   width: max-content;
   color: var(--danger);
