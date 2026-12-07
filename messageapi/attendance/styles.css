@@ -196,15 +196,16 @@ h2 { margin: 0; font-size: clamp(1rem, 3vw, 1.35rem); text-align: center; }
 .view-switcher { justify-content: flex-end; }
 
 .filters {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) auto minmax(14rem, 1fr);
   align-items: end;
-  justify-content: space-between;
   gap: 1rem;
-  margin: 1.15rem .15rem;
+  margin: .8rem .15rem;
 }
 
 .live-status {
   display: grid;
+  justify-self: end;
   justify-items: end;
   gap: .35rem;
 }
@@ -325,10 +326,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 }
 
 .summary-grid {
-  display: grid;
-  grid-template-columns: minmax(9rem, 12rem);
-  gap: .9rem;
-  margin-bottom: .9rem;
+  display: block;
+  margin: 0;
 }
 
 .summary-card, .calendar-card {
@@ -338,9 +337,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   box-shadow: var(--shadow-sm);
 }
 
-.summary-card { padding: 1.05rem 1.1rem; }
-.summary-card .value { font-size: 1.65rem; font-weight: 800; letter-spacing: -.035em; }
-.summary-card .label { margin-top: .16rem; color: var(--muted); font-size: .75rem; font-weight: 600; }
+.summary-card {
+  display: flex;
+  align-items: baseline;
+  gap: .38rem;
+  padding: .48rem .68rem;
+}
+.summary-card .value { font-size: 1.1rem; font-weight: 800; letter-spacing: -.02em; }
+.summary-card .label { color: var(--muted); font-size: .72rem; font-weight: 600; }
 
 .calendar-card {
   min-height: 23rem;
@@ -747,10 +751,48 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 @media (max-width: 780px) {
   .toolbar { grid-template-columns: 1fr; }
   .date-nav, .view-switcher { justify-content: center; }
-  .summary-grid { grid-template-columns: repeat(2, 1fr); }
   .year-grid { grid-template-columns: 1fr 1fr; }
-  .filters { align-items: stretch; flex-direction: column; }
-  .live-status { justify-items: start; }
+  .filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .5rem .7rem;
+    margin: .6rem .1rem;
+  }
+  .filters > label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: .45rem;
+  }
+  .filters > label select {
+    width: min(11rem, 100%);
+    min-width: 0;
+    min-height: 2.25rem;
+  }
+  .summary-grid { justify-self: end; }
+  .live-status {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: flex-start;
+    justify-self: stretch;
+    gap: .35rem .8rem;
+    flex-wrap: wrap;
+  }
+  .live-status p { white-space: nowrap; }
+  .heartbeat-lights { gap: .7rem; }
+  .legend {
+    flex-wrap: nowrap;
+    gap: .8rem;
+    margin: 0 .1rem .6rem;
+    padding-bottom: .2rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .legend::-webkit-scrollbar { display: none; }
+  .legend span { flex: 0 0 auto; }
   .profile-form { grid-template-columns: 1fr; }
   .profile-form label, .profile-form button { grid-column: 1; }
   .topbar {
@@ -807,7 +849,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   .topbar-actions .button-link { justify-content: center; }
   .brand-mark { font-size: 3rem; }
   .view-switcher { display: grid; grid-template-columns: repeat(4, 1fr); }
-  .summary-grid, .year-grid { grid-template-columns: 1fr; }
+  .year-grid { grid-template-columns: 1fr; }
   .calendar-card { padding: .75rem .5rem; }
   .person-name { overflow-wrap: anywhere; }
   .login-page { padding-inline: .65rem; }
