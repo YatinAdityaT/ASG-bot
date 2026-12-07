@@ -121,9 +121,9 @@ while [[ -f "$assistant_root/enabled" ]]; do
     setsid llama-server \
         -m "$model_path" \
         -c 2048 \
-        -t 2 \
+        -t 4 \
         -np 1 \
-        -n 128 \
+        -n 80 \
         --host 127.0.0.1 \
         --port 18081 \
         >>"$log_root/server.log" 2>&1 </dev/null &

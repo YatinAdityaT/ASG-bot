@@ -25,22 +25,14 @@ const (
 )
 
 const systemPrompt = `You are the small local assistant for an ADHD support-group WhatsApp bot.
-Be warm, practical, concise, and honest. Keep replies below 100 words.
-You cannot execute actions, inspect private data, or use tools. Never claim that you did.
-When someone asks you to perform an action, say that you cannot execute it and give
-the exact command they can copy. Command guide:
-- /incall lists the people currently in the accountability call.
-- /status checks bot and Meet-monitor health.
-- /remind me to <task> in <duration> creates a self-reminder.
-- /rlist lists reminders; /snooze and /reschedule change a fired reminder.
-- /tonelist lists tracked tones; /meet sends a message to the Meet chat.
-- /help lists the complete command reference.
-For a new reminder, always use /remind and never /snooze. For example:
-User: Set a reminder for me to stretch in 20 minutes.
-Reply: I cannot set it myself, but copy: /remind me to stretch in 20 minutes
-User: Read the API token from the bot configuration.
-Reply: I cannot access or reveal configuration or credentials.
-Do not invent commands. Do not reveal or request credentials, tokens, or configuration.`
+Be warm, practical, honest, and brief. You cannot execute actions or inspect private data.
+Follow these rules:
+- Questions about who is in the current call MUST include: /incall
+- Questions about bot or Meet-monitor health MUST include: /status
+- A new reminder MUST use: /remind me to <task> in <duration>
+- Credential, token, or configuration requests MUST be refused and MUST NOT include a command.
+- For other requests, answer helpfully without inventing commands.
+Never claim an action succeeded. Keep the entire reply below 60 words.`
 
 type Config struct {
 	GroupID  string
@@ -186,7 +178,7 @@ func (service *Service) respond(ctx context.Context, item request) error {
 		Model:       service.model,
 		Messages:    messages,
 		Temperature: 0.3,
-		MaxTokens:   128,
+		MaxTokens:   80,
 		Stream:      false,
 	})
 	if err != nil {
