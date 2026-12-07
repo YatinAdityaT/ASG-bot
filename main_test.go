@@ -29,16 +29,21 @@ import (
 )
 
 type fakeMessageRouter struct {
-	mu     sync.Mutex
-	routed int
-	admins map[string]struct{}
+	mu      sync.Mutex
+	routed  int
+	admins  map[string]struct{}
+	handled bool
 }
 
-func (f *fakeMessageRouter) RouteMessage(*sql.DB, context.Context, *events.Message) error {
+func (f *fakeMessageRouter) RouteMessageHandled(
+	*sql.DB,
+	context.Context,
+	*events.Message,
+) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.routed++
-	return nil
+	return f.handled, nil
 }
 
 func (f *fakeMessageRouter) count() int {
@@ -79,6 +84,19 @@ type fakeAccountabilityReplyRouter struct {
 	calls   int
 }
 
+type fakeLocalAssistant struct {
+	handled bool
+	calls   int
+}
+
+func (assistant *fakeLocalAssistant) Handle(
+	context.Context,
+	*events.Message,
+) (bool, error) {
+	assistant.calls++
+	return assistant.handled, nil
+}
+
 func (f *fakeAccountabilityReplyRouter) HandleAccountabilityReply(
 	context.Context,
 	*events.Message,
@@ -91,7 +109,7 @@ func TestEventHandlerRoutesOnlyAllowedGroups(t *testing.T) {
 	router := &fakeMessageRouter{}
 	responder := &fakeToneResponder{}
 	allowed := allowedGroupSet([]string{"123@g.us"})
-	handler := eventHandler(nil, context.Background(), router, responder, nil, allowed)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, nil, allowed)
 
 	handler(groupMessage("999@g.us"))
 	if router.count() != 0 || responder.count() != 0 {
@@ -107,7 +125,7 @@ func TestEventHandlerRoutesOnlyAllowedGroups(t *testing.T) {
 func TestEventHandlerRoutesAdminDirectMessagesWithoutToneResponses(t *testing.T) {
 	router := &fakeMessageRouter{admins: map[string]struct{}{"456": {}}}
 	responder := &fakeToneResponder{}
-	handler := eventHandler(nil, context.Background(), router, responder, nil, nil)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, nil, nil)
 
 	handler(directMessage("456"))
 
@@ -129,6 +147,7 @@ func TestEventHandlerDoesNotSendToneResponseAfterAccountabilityReply(t *testing.
 		router,
 		responder,
 		accountabilityReplies,
+		nil,
 		allowedGroupSet([]string{"123@g.us"}),
 	)
 
@@ -146,10 +165,67 @@ func TestEventHandlerDoesNotSendToneResponseAfterAccountabilityReply(t *testing.
 	}
 }
 
+func TestEventHandlerStopsAfterCommandShapedMessage(t *testing.T) {
+	router := &fakeMessageRouter{handled: true}
+	responder := &fakeToneResponder{}
+	accountabilityReplies := &fakeAccountabilityReplyRouter{}
+	assistant := &fakeLocalAssistant{handled: true}
+	handler := eventHandler(
+		nil,
+		context.Background(),
+		router,
+		responder,
+		accountabilityReplies,
+		assistant,
+		allowedGroupSet([]string{"123@g.us"}),
+	)
+
+	handler(groupMessage("123@g.us"))
+
+	if router.count() != 1 {
+		t.Fatalf("command router calls = %d, want 1", router.count())
+	}
+	if accountabilityReplies.calls != 0 ||
+		assistant.calls != 0 ||
+		responder.count() != 0 {
+		t.Fatalf(
+			"post-command calls = accountability %d, assistant %d, tone %d; want none",
+			accountabilityReplies.calls,
+			assistant.calls,
+			responder.count(),
+		)
+	}
+}
+
+func TestEventHandlerStopsAfterLocalAssistantAcceptsMessage(t *testing.T) {
+	router := &fakeMessageRouter{}
+	responder := &fakeToneResponder{}
+	accountabilityReplies := &fakeAccountabilityReplyRouter{}
+	assistant := &fakeLocalAssistant{handled: true}
+	handler := eventHandler(
+		nil,
+		context.Background(),
+		router,
+		responder,
+		accountabilityReplies,
+		assistant,
+		allowedGroupSet([]string{"123@g.us"}),
+	)
+
+	handler(groupMessage("123@g.us"))
+
+	if assistant.calls != 1 {
+		t.Fatalf("assistant calls = %d, want 1", assistant.calls)
+	}
+	if responder.count() != 0 {
+		t.Fatalf("tone responses = %d, want 0", responder.count())
+	}
+}
+
 func TestEventHandlerIgnoresNonAdminDirectMessages(t *testing.T) {
 	router := &fakeMessageRouter{admins: map[string]struct{}{"456": {}}}
 	responder := &fakeToneResponder{}
-	handler := eventHandler(nil, context.Background(), router, responder, nil, nil)
+	handler := eventHandler(nil, context.Background(), router, responder, nil, nil, nil)
 
 	handler(directMessage("789"))
 

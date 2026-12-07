@@ -77,6 +77,95 @@ func TestRouteMessageRepliesToPing(t *testing.T) {
 	}
 }
 
+func TestRouteMessageSupportsCaseInsensitiveBotAliases(t *testing.T) {
+	for _, text := range []string{
+		"bot ping",
+		"Bot: Ping",
+		"BOT, PING",
+		"bOt - /ping",
+	} {
+		t.Run(text, func(t *testing.T) {
+			sender := &fakeSender{}
+			manager := NewCommandManager(sender, nil, func() {})
+
+			handled, err := manager.RouteMessageHandled(
+				nil,
+				context.Background(),
+				messageEvent(text),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !handled {
+				t.Fatal("bot alias was not consumed")
+			}
+			if got := sentText(t, sender); got != "Pong!" {
+				t.Fatalf("alias reply = %q, want Pong!", got)
+			}
+		})
+	}
+}
+
+func TestRouteMessageSilentlyConsumesInvalidBotAliases(t *testing.T) {
+	sender := &fakeSender{}
+	manager := NewCommandManager(sender, nil, func() {})
+
+	for _, text := range []string{
+		"bot is good or bad",
+		"Bot:",
+		"BOT unknown command",
+	} {
+		handled, err := manager.RouteMessageHandled(
+			nil,
+			context.Background(),
+			messageEvent(text),
+		)
+		if err != nil {
+			t.Fatalf("RouteMessageHandled(%q): %v", text, err)
+		}
+		if !handled {
+			t.Fatalf("invalid alias %q was not consumed", text)
+		}
+	}
+	if len(sender.messages) != 0 {
+		t.Fatalf("invalid aliases sent %d replies, want none", len(sender.messages))
+	}
+
+	for _, text := range []string{"robot help", "botany ping", "the bot help"} {
+		handled, err := manager.RouteMessageHandled(
+			nil,
+			context.Background(),
+			messageEvent(text),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if handled {
+			t.Fatalf("ordinary sentence %q was treated as a command", text)
+		}
+	}
+}
+
+func TestBotAliasPreservesAdminAuthorization(t *testing.T) {
+	sender := &fakeSender{}
+	manager := NewCommandManager(sender, nil, func() {})
+
+	handled, err := manager.RouteMessageHandled(
+		nil,
+		context.Background(),
+		messageEvent("Bot die"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !handled {
+		t.Fatal("admin alias was not consumed")
+	}
+	if got := sentText(t, sender); !strings.Contains(got, "permission") {
+		t.Fatalf("admin alias denial = %q", got)
+	}
+}
+
 func TestRouteMessageReturnsPingSendError(t *testing.T) {
 	sendErr := errors.New("ping send failed")
 	sender := &fakeSender{err: sendErr}

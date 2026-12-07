@@ -53,6 +53,12 @@ attendance_tunnel_token_path="$state_root/attendance-tunnel.token"
 attendance_tunnel_pid_path="$runtime_dir/attendance-tunnel.pid"
 attendance_tunnel_log="$log_dir/attendance-tunnel.log"
 exercise_accountability_group="120363431417379920@g.us"
+testing_group="120363418911552290@g.us"
+assistant_root="$state_root/local-assistant"
+assistant_supervisor_pid_path="$assistant_root/runtime/supervisor.pid"
+assistant_server_pid_path="$assistant_root/runtime/server.pid"
+assistant_runtime_source_path="$assistant_root/runtime/source-id.txt"
+assistant_benchmark_source_path="$assistant_root/runtime/benchmark-source-id.txt"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
@@ -153,15 +159,28 @@ stop_bot() {
 }
 
 start_bot() {
+    local assistant_enabled=false assistant_model="local-assistant"
     if [[ ! -x "$current_binary" ]]; then
         echo "Bot executable is missing: $current_binary" >&2
         return 1
+    fi
+    if [[ -f "$assistant_root/enabled" ]]; then
+        assistant_enabled=true
+    fi
+    if [[ -s "$assistant_root/selected-model-name.txt" ]]; then
+        assistant_model="$(
+            tr -d '\r\n' <"$assistant_root/selected-model-name.txt"
+        )"
     fi
     (
         cd "$deploy_root"
         nohup env \
             ASG_BOT_CONFIG_FILE="$config_path" \
             ASG_BOT_RUNTIME_MODE="phone-bot" \
+            ASG_BOT_LOCAL_ASSISTANT_ENABLED="$assistant_enabled" \
+            ASG_BOT_LOCAL_ASSISTANT_GROUP="$testing_group" \
+            ASG_BOT_LOCAL_ASSISTANT_ENDPOINT="http://127.0.0.1:18081/v1/chat/completions" \
+            ASG_BOT_LOCAL_ASSISTANT_MODEL="$assistant_model" \
             TZ="Asia/Kolkata" \
             "$current_binary" >>"$bot_stdout" 2>>"$bot_stderr" </dev/null &
         echo "$!" >"$bot_pid_path"
@@ -302,6 +321,99 @@ manage_attendance_tunnel() {
     fi
 }
 
+local_assistant_is_running() {
+    local pid
+    pid="$(read_pid "$assistant_supervisor_pid_path")" || return 1
+    kill -0 "$pid" 2>/dev/null
+}
+
+stop_local_assistant() {
+    local pid="" server_pid=""
+    pid="$(read_pid "$assistant_supervisor_pid_path" 2>/dev/null || true)"
+    server_pid="$(read_pid "$assistant_server_pid_path" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+        for _ in {1..40}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    if [[ "$server_pid" =~ ^[0-9]+$ ]] &&
+        kill -0 "$server_pid" 2>/dev/null; then
+        kill -TERM -- "-$server_pid" 2>/dev/null ||
+            kill -TERM "$server_pid" 2>/dev/null || true
+        for _ in {1..30}; do
+            kill -0 "$server_pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -KILL -- "-$server_pid" 2>/dev/null ||
+            kill -KILL "$server_pid" 2>/dev/null || true
+    fi
+    rm -f "$assistant_supervisor_pid_path" "$assistant_server_pid_path"
+}
+
+prepare_local_assistant() {
+    local installer benchmark benchmark_source previous_source=""
+    installer="$deploy_root/scripts/deploy/install-local-assistant-termux.sh"
+    benchmark="$deploy_root/scripts/deploy/benchmark-local-assistant-termux.py"
+    mkdir -p "$assistant_root/runtime" "$assistant_root/logs"
+    if [[ ! -f "$assistant_root/installed" ]]; then
+        if ! "$installer" --state-root "$state_root" \
+            >>"$deploy_log" 2>&1; then
+            log "warning: local assistant installation failed"
+            return 1
+        fi
+    fi
+    benchmark_source="$(
+        sha256sum "$installer" "$benchmark" |
+            sha256sum |
+            cut -d' ' -f1
+    )"
+    [[ -f "$assistant_benchmark_source_path" ]] &&
+        previous_source="$(
+            tr -d '[:space:]' <"$assistant_benchmark_source_path"
+        )"
+    if [[ "$benchmark_source" != "$previous_source" ||
+          ! -f "$assistant_root/enabled" ]]; then
+        stop_local_assistant
+        rm -f "$assistant_root/enabled"
+        if ! python "$benchmark" \
+            --state-root "$state_root" \
+            --config "$config_path" >>"$deploy_log" 2>&1; then
+            log "warning: no local assistant model passed the benchmark"
+            printf '%s' "$benchmark_source" >"$assistant_benchmark_source_path"
+            return 1
+        fi
+        printf '%s' "$benchmark_source" >"$assistant_benchmark_source_path"
+        log "benchmarked and selected a local assistant model"
+    fi
+}
+
+manage_local_assistant() {
+    local supervisor source_id previous_source=""
+    supervisor="$deploy_root/scripts/deploy/supervise-local-assistant-termux.sh"
+    if [[ ! -f "$assistant_root/enabled" ]]; then
+        local_assistant_is_running && stop_local_assistant
+        return
+    fi
+    source_id="$(sha256sum "$supervisor" | cut -d' ' -f1)"
+    [[ -f "$assistant_runtime_source_path" ]] &&
+        previous_source="$(tr -d '[:space:]' <"$assistant_runtime_source_path")"
+    if [[ "$source_id" != "$previous_source" ]] &&
+        local_assistant_is_running; then
+        stop_local_assistant
+    fi
+    printf '%s' "$source_id" >"$assistant_runtime_source_path"
+    if local_assistant_is_running; then
+        return
+    fi
+    nohup "$supervisor" \
+        --state-root "$state_root" \
+        >>"$assistant_root/logs/supervisor.log" 2>&1 </dev/null &
+    log "started local assistant supervisor"
+}
+
 if [[ -d "$lock_dir" ]]; then
     existing_pid=""
     [[ -f "$lock_dir/pid" ]] && existing_pid="$(cat "$lock_dir/pid" 2>/dev/null || true)"
@@ -377,6 +489,7 @@ if [[ "$deployed_commit" == "$remote_commit" && -x "$current_binary" ]]; then
     sync_and_refresh_headless_monitor
     manage_headless_monitor "$active_monitor_target"
     manage_attendance_tunnel "$active_target"
+    manage_local_assistant
     if [[ "$active_target" != "termux" ]]; then
         if bot_is_running; then
             stop_bot
@@ -454,6 +567,8 @@ if ! git -C "$deploy_root" merge --ff-only origin/master >>"$deploy_log" 2>&1; t
     exit 1
 fi
 
+prepare_local_assistant || true
+manage_local_assistant
 sync_and_refresh_headless_monitor
 manage_headless_monitor "$active_monitor_target"
 manage_attendance_tunnel "$active_target"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"whatsappBot/utils"
 
@@ -11,12 +12,26 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-func (cm *CommandManager) RouteMessage(db *sql.DB, ctx context.Context, evt *events.Message) error {
-	info := evt.Info
-	messageText := utils.ExtractText(evt)
+var (
+	botCommandPrefix = regexp.MustCompile(`(?i)^bot(?:\s*[,:\-]\s*|\s+)(.+)$`)
+	botCommandOnly   = regexp.MustCompile(`(?i)^bot\s*[,:\-]?\s*$`)
+)
 
-	if messageText == "" || !strings.HasPrefix(messageText, "/") {
-		return nil
+func (cm *CommandManager) RouteMessage(db *sql.DB, ctx context.Context, evt *events.Message) error {
+	_, err := cm.RouteMessageHandled(db, ctx, evt)
+	return err
+}
+
+func (cm *CommandManager) RouteMessageHandled(
+	db *sql.DB,
+	ctx context.Context,
+	evt *events.Message,
+) (bool, error) {
+	info := evt.Info
+	messageText, commandShaped := normalizeCommandText(utils.ExtractText(evt))
+
+	if !commandShaped {
+		return false, nil
 	}
 
 	for _, cmd := range cm.commands {
@@ -24,7 +39,7 @@ func (cm *CommandManager) RouteMessage(db *sql.DB, ctx context.Context, evt *eve
 		if len(matches) > 0 {
 			senderIdentity := canonicalSenderIdentity(info.MessageSource)
 			if cmd.IsAdminCommand && !cm.isAdminSource(info.MessageSource) {
-				return utils.ReplyToMessage(ctx, cm.client, info.Chat, "You do not have permission to use this command.", info.ID, info.Sender)
+				return true, utils.ReplyToMessage(ctx, cm.client, info.Chat, "You do not have permission to use this command.", info.ID, info.Sender)
 			}
 
 			mentions, mentionErr := extractMentions(evt)
@@ -35,10 +50,32 @@ func (cm *CommandManager) RouteMessage(db *sql.DB, ctx context.Context, evt *eve
 				MentionError:    mentionErr,
 				QuotedMessageID: quotedMessageID(evt),
 			}
-			return cmd.Callback(db, ctx, cm.client, commandCtx, matches[1:])
+			return true, cmd.Callback(db, ctx, cm.client, commandCtx, matches[1:])
 		}
 	}
-	return nil
+	return true, nil
+}
+
+func normalizeCommandText(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "/") {
+		return text, true
+	}
+	match := botCommandPrefix.FindStringSubmatch(text)
+	if len(match) != 2 {
+		if botCommandOnly.MatchString(text) {
+			return "", true
+		}
+		return "", false
+	}
+	command := strings.TrimSpace(match[1])
+	if command == "" {
+		return "", true
+	}
+	if strings.HasPrefix(command, "/") {
+		return command, true
+	}
+	return "/" + command, true
 }
 
 func quotedMessageID(evt *events.Message) string {

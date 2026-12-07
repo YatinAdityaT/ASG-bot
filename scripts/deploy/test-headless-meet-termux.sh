@@ -26,8 +26,10 @@ scripts=(
     headless-meet-browser.sh
     install-auto-deploy-termux.sh
     install-headless-meet-termux.sh
+    install-local-assistant-termux.sh
     run-headless-meet-termux.sh
     supervise-headless-meet-termux.sh
+    supervise-local-assistant-termux.sh
     supervise-termux.sh
     sync-meet-monitor-termux.sh
 )

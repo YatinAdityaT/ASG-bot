@@ -18,6 +18,7 @@ import (
 	"whatsappBot/config"
 	"whatsappBot/db"
 	"whatsappBot/identity"
+	"whatsappBot/localassistant"
 	"whatsappBot/meetmonitor"
 	"whatsappBot/meetreminder"
 	"whatsappBot/messageapi"
@@ -36,7 +37,7 @@ import (
 )
 
 type messageRouter interface {
-	RouteMessage(*sql.DB, context.Context, *events.Message) error
+	RouteMessageHandled(*sql.DB, context.Context, *events.Message) (bool, error)
 }
 
 type directMessageAuthorizer interface {
@@ -52,6 +53,10 @@ type accountabilityReplyRouter interface {
 		context.Context,
 		*events.Message,
 	) (bool, error)
+}
+
+type localAssistantResponder interface {
+	Handle(context.Context, *events.Message) (bool, error)
 }
 
 type lifecycleClient interface {
@@ -129,6 +134,7 @@ func eventHandler(
 	commandManager messageRouter,
 	toneManager toneResponder,
 	accountabilityReplies accountabilityReplyRouter,
+	assistant localAssistantResponder,
 	allowedGroups map[string]struct{},
 ) whatsmeow.EventHandler {
 	return func(evt interface{}) {
@@ -143,8 +149,16 @@ func eventHandler(
 					return
 				}
 			}
-			if err := commandManager.RouteMessage(database, ctx, v); err != nil {
+			commandHandled, err := commandManager.RouteMessageHandled(
+				database,
+				ctx,
+				v,
+			)
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "Command handling error: %v\n", err)
+			}
+			if commandHandled {
+				return
 			}
 			if !allowedGroup {
 				return
@@ -157,6 +171,15 @@ func eventHandler(
 						"Accountability reply handling error: %v\n",
 						err,
 					)
+				}
+				if handled {
+					return
+				}
+			}
+			if assistant != nil {
+				handled, err := assistant.Handle(ctx, v)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Local assistant routing error: %v\n", err)
 				}
 				if handled {
 					return
@@ -358,12 +381,28 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 		client,
 		time.Now,
 	)
+	var assistant localAssistantResponder
+	if cfg.LocalAssistantEnabled {
+		assistant, err = localassistant.New(
+			ctx,
+			client,
+			localassistant.Config{
+				GroupID:  cfg.LocalAssistantGroup,
+				Endpoint: cfg.LocalAssistantEndpoint,
+				Model:    cfg.LocalAssistantModel,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("start local assistant: %w", err)
+		}
+	}
 	handleEvent := eventHandler(
 		database,
 		ctx,
 		commandManager,
 		toneManager,
 		accountabilityReplies,
+		assistant,
 		allowedGroupSet(cfg.AllowedGroups),
 	)
 	authWaiter := newAuthenticationWaiter(client)

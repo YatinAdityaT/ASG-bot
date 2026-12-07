@@ -288,6 +288,42 @@ func TestLoadAPIEnabledAcceptsCaseInsensitiveLiterals(t *testing.T) {
 	}
 }
 
+func TestLoadLocalAssistantConfig(t *testing.T) {
+	env := map[string]string{
+		"ASG_BOT_ADMIN_NUMBERS":           "111",
+		"ASG_BOT_ALLOWED_GROUPS":          "123@g.us",
+		"ASG_BOT_API_ENABLED":             "false",
+		"ASG_BOT_LOCAL_ASSISTANT_ENABLED": "true",
+		"ASG_BOT_LOCAL_ASSISTANT_GROUP":   "123@g.us",
+		"ASG_BOT_LOCAL_ASSISTANT_MODEL":   "qwen-test",
+	}
+	cfg, err := Load(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.LocalAssistantEnabled ||
+		cfg.LocalAssistantGroup != "123@g.us" ||
+		cfg.LocalAssistantEndpoint !=
+			"http://127.0.0.1:18081/v1/chat/completions" ||
+		cfg.LocalAssistantModel != "qwen-test" {
+		t.Fatalf("local assistant config = %#v", cfg)
+	}
+}
+
+func TestLoadRejectsRemoteLocalAssistantEndpoint(t *testing.T) {
+	env := map[string]string{
+		"ASG_BOT_ADMIN_NUMBERS":            "111",
+		"ASG_BOT_ALLOWED_GROUPS":           "123@g.us",
+		"ASG_BOT_API_ENABLED":              "false",
+		"ASG_BOT_LOCAL_ASSISTANT_ENABLED":  "true",
+		"ASG_BOT_LOCAL_ASSISTANT_GROUP":    "123@g.us",
+		"ASG_BOT_LOCAL_ASSISTANT_ENDPOINT": "https://example.com/v1/chat/completions",
+	}
+	if _, err := Load(func(key string) string { return env[key] }); err == nil {
+		t.Fatal("Load() error = nil, want localhost validation error")
+	}
+}
+
 func TestLoadReadsJSONConfigAndEnvironmentOverridesIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bot.json")
 	contents := `{

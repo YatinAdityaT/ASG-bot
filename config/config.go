@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	defaultDBPath   = "whatsmeow.db"
-	defaultLogLevel = "INFO"
-	defaultAPIAddr  = "127.0.0.1:8080"
-	defaultFilePath = "config.local.json"
+	defaultDBPath            = "whatsmeow.db"
+	defaultLogLevel          = "INFO"
+	defaultAPIAddr           = "127.0.0.1:8080"
+	defaultFilePath          = "config.local.json"
+	defaultAssistantEndpoint = "http://127.0.0.1:18081/v1/chat/completions"
+	defaultAssistantModel    = "local-assistant"
 )
 
 var (
@@ -51,6 +53,10 @@ type Config struct {
 	AttendanceEmail         string
 	AttendancePasswordHash  string
 	AttendanceSessionSecret string
+	LocalAssistantEnabled   bool
+	LocalAssistantGroup     string
+	LocalAssistantEndpoint  string
+	LocalAssistantModel     string
 }
 
 type fileConfig struct {
@@ -70,6 +76,10 @@ type fileConfig struct {
 	AttendanceEmail         string   `json:"attendanceEmail"`
 	AttendancePasswordHash  string   `json:"attendancePasswordHash"`
 	AttendanceSessionSecret string   `json:"attendanceSessionSecret"`
+	LocalAssistantEnabled   *bool    `json:"localAssistantEnabled"`
+	LocalAssistantGroup     string   `json:"localAssistantGroup"`
+	LocalAssistantEndpoint  string   `json:"localAssistantEndpoint"`
+	LocalAssistantModel     string   `json:"localAssistantModel"`
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -160,6 +170,53 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.AttendanceEnabled && !cfg.APIEnabled {
 		return Config{}, fmt.Errorf("ASG_BOT_ATTENDANCE_ENABLED requires ASG_BOT_API_ENABLED")
 	}
+	assistantEnabledRaw := strings.TrimSpace(value(
+		"ASG_BOT_LOCAL_ASSISTANT_ENABLED",
+		boolText(fileValues.LocalAssistantEnabled),
+	))
+	switch {
+	case assistantEnabledRaw == "", strings.EqualFold(assistantEnabledRaw, "false"):
+		cfg.LocalAssistantEnabled = false
+	case strings.EqualFold(assistantEnabledRaw, "true"):
+		cfg.LocalAssistantEnabled = true
+	default:
+		return Config{}, fmt.Errorf("ASG_BOT_LOCAL_ASSISTANT_ENABLED must be true or false")
+	}
+	if cfg.LocalAssistantEnabled {
+		cfg.LocalAssistantGroup = strings.TrimSpace(value(
+			"ASG_BOT_LOCAL_ASSISTANT_GROUP",
+			fileValues.LocalAssistantGroup,
+		))
+		if cfg.LocalAssistantGroup == "" {
+			cfg.LocalAssistantGroup = strings.TrimSpace(value(
+				"ASG_BOT_MEET_NOTIFICATION_GROUP",
+				fileValues.MeetNotificationGroup,
+			))
+		}
+		if !groupJIDPattern.MatchString(cfg.LocalAssistantGroup) ||
+			!contains(allowedGroups, cfg.LocalAssistantGroup) {
+			return Config{}, fmt.Errorf(
+				"ASG_BOT_LOCAL_ASSISTANT_GROUP must appear in ASG_BOT_ALLOWED_GROUPS",
+			)
+		}
+		cfg.LocalAssistantEndpoint = strings.TrimSpace(value(
+			"ASG_BOT_LOCAL_ASSISTANT_ENDPOINT",
+			fileValues.LocalAssistantEndpoint,
+		))
+		if cfg.LocalAssistantEndpoint == "" {
+			cfg.LocalAssistantEndpoint = defaultAssistantEndpoint
+		}
+		if err := validateLocalAssistantEndpoint(cfg.LocalAssistantEndpoint); err != nil {
+			return Config{}, err
+		}
+		cfg.LocalAssistantModel = strings.TrimSpace(value(
+			"ASG_BOT_LOCAL_ASSISTANT_MODEL",
+			fileValues.LocalAssistantModel,
+		))
+		if cfg.LocalAssistantModel == "" {
+			cfg.LocalAssistantModel = defaultAssistantModel
+		}
+	}
 	if !cfg.APIEnabled {
 		return cfg, nil
 	}
@@ -241,6 +298,26 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func validateLocalAssistantEndpoint(endpoint string) error {
+	parsed, err := url.Parse(endpoint)
+	if err != nil ||
+		parsed.Scheme != "http" ||
+		parsed.User != nil ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		return fmt.Errorf("ASG_BOT_LOCAL_ASSISTANT_ENDPOINT must be a local HTTP URL")
+	}
+	switch parsed.Hostname() {
+	case "127.0.0.1", "localhost", "::1":
+	default:
+		return fmt.Errorf("ASG_BOT_LOCAL_ASSISTANT_ENDPOINT must use localhost")
+	}
+	if parsed.Port() == "" {
+		return fmt.Errorf("ASG_BOT_LOCAL_ASSISTANT_ENDPOINT must include a port")
+	}
+	return nil
 }
 
 func loadFileConfig(configuredPath string) (fileConfig, error) {
