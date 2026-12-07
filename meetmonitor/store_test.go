@@ -162,6 +162,59 @@ func TestMonitorDowntimeTracksHeartbeatGaps(t *testing.T) {
 	}
 }
 
+func TestMonitorDowntimeIncludesOvernightGapAtStartOfRange(t *testing.T) {
+	store, _ := newStateStore(t)
+	ctx := context.Background()
+	meeting := "jpy-ymgz-tdo"
+	save := func(sequence int64, heartbeat time.Time) {
+		t.Helper()
+		if err := store.Save(ctx, meetmonitor.PersistedState{
+			Meeting:         meeting,
+			SessionID:       "session",
+			Sequence:        sequence,
+			Participants:    []meetmonitor.Participant{},
+			JoinedAt:        map[string]time.Time{},
+			LastHeartbeatAt: heartbeat,
+			UpdatedAt:       heartbeat,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	nightBefore := time.Date(2026, 12, 6, 16, 30, 0, 0, time.UTC)
+	dayStart := time.Date(2026, 12, 6, 18, 30, 0, 0, time.UTC)
+	morningStart := time.Date(2026, 12, 7, 2, 30, 0, 0, time.UTC)
+	rangeEnd := time.Date(2026, 12, 7, 4, 30, 0, 0, time.UTC)
+	save(1, nightBefore)
+	save(2, morningStart)
+	save(3, morningStart.Add(5*time.Second))
+
+	service := meetmonitor.NewService(
+		store,
+		nil,
+		meeting,
+		func() bool { return true },
+		func() time.Time { return morningStart.Add(time.Minute) },
+	)
+	gaps, err := service.MonitorDowntime(ctx, dayStart, rangeEnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gaps) != 1 {
+		t.Fatalf("MonitorDowntime() returned %d gaps, want 1: %#v", len(gaps), gaps)
+	}
+	if !gaps[0].StartedAt.Equal(dayStart) ||
+		gaps[0].EndedAt == nil ||
+		!gaps[0].EndedAt.Equal(morningStart) {
+		t.Fatalf(
+			"MonitorDowntime() = %#v, want overnight gap %v–%v",
+			gaps,
+			dayStart,
+			morningStart,
+		)
+	}
+}
+
 func TestStoreLoadWrapsInvalidSnapshotJSON(t *testing.T) {
 	store, database := newStateStore(t)
 	_, err := database.Exec(`

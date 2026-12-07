@@ -618,10 +618,21 @@ func (s *Store) ListMonitorAvailability(
 		SELECT started_at, ended_at
 		FROM meet_monitor_availability
 		WHERE meeting_code = ?
-			AND started_at < ?
-			AND (ended_at IS NULL OR ended_at > ?)
+			AND (
+				(
+					started_at < ?
+					AND (ended_at IS NULL OR ended_at > ?)
+				)
+				OR started_at = (
+					SELECT MAX(previous.started_at)
+					FROM meet_monitor_availability AS previous
+					WHERE previous.meeting_code = ?
+						AND previous.started_at < ?
+				)
+			)
 		ORDER BY started_at
-	`, meeting, to.UTC().UnixNano(), from.UTC().UnixNano())
+	`, meeting, to.UTC().UnixNano(), from.UTC().UnixNano(),
+		meeting, from.UTC().UnixNano())
 	if err != nil {
 		return nil, fmt.Errorf("list Meet monitor availability: %w", err)
 	}
