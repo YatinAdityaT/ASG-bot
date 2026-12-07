@@ -109,6 +109,9 @@ func (s *Store) Save(ctx context.Context, state PersistedState) error {
 	if err != nil {
 		return fmt.Errorf("save Meet monitor state: %w", err)
 	}
+	if err := syncMonitorAvailability(ctx, tx, state, previousHeartbeat); err != nil {
+		return err
+	}
 	if err := syncAttendanceSpans(ctx, tx, state, previousHeartbeat); err != nil {
 		return err
 	}
@@ -117,6 +120,55 @@ func (s *Store) Save(ctx context.Context, state PersistedState) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit Meet monitor state: %w", err)
+	}
+	return nil
+}
+
+func syncMonitorAvailability(
+	ctx context.Context,
+	tx *sql.Tx,
+	state PersistedState,
+	previousHeartbeat sql.NullInt64,
+) error {
+	heartbeat := state.LastHeartbeatAt.UTC()
+	previous := time.Time{}
+	if previousHeartbeat.Valid {
+		previous = time.Unix(0, previousHeartbeat.Int64).UTC()
+	}
+	gap := !previous.IsZero() &&
+		state.UpdatedAt.UTC().After(previous.Add(monitorOfflineAfter))
+
+	if gap {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE meet_monitor_availability
+			SET ended_at = ?
+			WHERE meeting_code = ? AND ended_at IS NULL
+		`, previous.UnixNano(), state.Meeting); err != nil {
+			return fmt.Errorf("close Meet monitor availability span: %w", err)
+		}
+	}
+
+	var openCount int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM meet_monitor_availability
+		WHERE meeting_code = ? AND ended_at IS NULL
+	`, state.Meeting).Scan(&openCount); err != nil {
+		return fmt.Errorf("check Meet monitor availability span: %w", err)
+	}
+	if openCount != 0 {
+		return nil
+	}
+
+	startedAt := heartbeat
+	if !gap && !previous.IsZero() {
+		startedAt = previous
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO meet_monitor_availability (meeting_code, started_at)
+		VALUES (?, ?)
+	`, state.Meeting, startedAt.UnixNano()); err != nil {
+		return fmt.Errorf("open Meet monitor availability span: %w", err)
 	}
 	return nil
 }
@@ -552,6 +604,47 @@ func (s *Store) ListAttendanceMedia(
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate attendance media spans: %w", err)
+	}
+	return spans, nil
+}
+
+func (s *Store) ListMonitorAvailability(
+	ctx context.Context,
+	meeting string,
+	from time.Time,
+	to time.Time,
+) ([]MonitorAvailabilitySpan, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT started_at, ended_at
+		FROM meet_monitor_availability
+		WHERE meeting_code = ?
+			AND started_at < ?
+			AND (ended_at IS NULL OR ended_at > ?)
+		ORDER BY started_at
+	`, meeting, to.UTC().UnixNano(), from.UTC().UnixNano())
+	if err != nil {
+		return nil, fmt.Errorf("list Meet monitor availability: %w", err)
+	}
+	defer rows.Close()
+
+	spans := make([]MonitorAvailabilitySpan, 0)
+	for rows.Next() {
+		var startedAt int64
+		var endedAt sql.NullInt64
+		if err := rows.Scan(&startedAt, &endedAt); err != nil {
+			return nil, fmt.Errorf("scan Meet monitor availability: %w", err)
+		}
+		span := MonitorAvailabilitySpan{
+			StartedAt: time.Unix(0, startedAt).UTC(),
+		}
+		if endedAt.Valid {
+			value := time.Unix(0, endedAt.Int64).UTC()
+			span.EndedAt = &value
+		}
+		spans = append(spans, span)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Meet monitor availability: %w", err)
 	}
 	return spans, nil
 }

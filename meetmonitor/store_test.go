@@ -113,6 +113,51 @@ func TestStoreSaveUpsertsAllFields(t *testing.T) {
 	}
 }
 
+func TestMonitorDowntimeTracksHeartbeatGaps(t *testing.T) {
+	store, _ := newStateStore(t)
+	ctx := context.Background()
+	meeting := "jpy-ymgz-tdo"
+	start := time.Date(2026, 12, 7, 4, 30, 0, 0, time.UTC)
+	save := func(sequence int64, heartbeat time.Time) {
+		t.Helper()
+		if err := store.Save(ctx, meetmonitor.PersistedState{
+			Meeting:         meeting,
+			SessionID:       "session",
+			Sequence:        sequence,
+			Participants:    []meetmonitor.Participant{},
+			JoinedAt:        map[string]time.Time{},
+			LastHeartbeatAt: heartbeat,
+			UpdatedAt:       heartbeat,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	save(1, start)
+	save(2, start.Add(5*time.Second))
+	save(3, start.Add(2*time.Minute))
+
+	service := meetmonitor.NewService(
+		store,
+		nil,
+		meeting,
+		func() bool { return true },
+		func() time.Time { return start.Add(3 * time.Minute) },
+	)
+	gaps, err := service.MonitorDowntime(ctx, start, start.Add(4*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gaps) != 1 {
+		t.Fatalf("MonitorDowntime() returned %d gaps, want 1: %#v", len(gaps), gaps)
+	}
+	if !gaps[0].StartedAt.Equal(start.Add(5*time.Second)) ||
+		gaps[0].EndedAt == nil ||
+		!gaps[0].EndedAt.Equal(start.Add(2*time.Minute)) {
+		t.Fatalf("MonitorDowntime() = %#v, want 00:05–02:00 gap", gaps)
+	}
+}
+
 func TestStoreLoadWrapsInvalidSnapshotJSON(t *testing.T) {
 	store, database := newStateStore(t)
 	_, err := database.Exec(`

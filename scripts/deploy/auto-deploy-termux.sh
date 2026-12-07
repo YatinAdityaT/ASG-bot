@@ -374,8 +374,7 @@ prepare_local_assistant() {
         previous_source="$(
             tr -d '[:space:]' <"$assistant_benchmark_source_path"
         )"
-    if [[ "$benchmark_source" != "$previous_source" ||
-          ! -f "$assistant_root/enabled" ]]; then
+    if [[ "$benchmark_source" != "$previous_source" ]]; then
         stop_local_assistant
         rm -f "$assistant_root/enabled"
         if ! python "$benchmark" \
@@ -486,6 +485,7 @@ deployed_config_hash=""
     deployed_config_hash="$(tr -d '[:space:]' <"$deployed_config_hash_path")"
 
 if [[ "$deployed_commit" == "$remote_commit" && -x "$current_binary" ]]; then
+    prepare_local_assistant || true
     sync_and_refresh_headless_monitor
     manage_headless_monitor "$active_monitor_target"
     manage_attendance_tunnel "$active_target"

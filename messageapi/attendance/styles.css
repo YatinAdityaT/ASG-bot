@@ -375,14 +375,28 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .timeline-head, .timeline-row {
   display: grid;
-  grid-template-columns: minmax(9rem, 15rem) minmax(42rem, 1fr);
+  grid-template-columns: minmax(9rem, 15rem) minmax(72rem, 1fr);
   align-items: center;
   gap: 1rem;
 }
 
 .timeline-head { color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
-.hours { display: grid; grid-template-columns: repeat(8, 1fr); }
-.hours span { border-left: 1px solid var(--grid-line); padding-left: .3rem; }
+.hours {
+  position: relative;
+  display: grid;
+  height: 2.6rem;
+  grid-template-columns: repeat(24, 1fr);
+  align-items: start;
+}
+.hours > span {
+  position: relative;
+  z-index: 1;
+  padding-left: .22rem;
+  border-left: 1px solid var(--grid-line);
+  font-size: .58rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
 
 .timeline-row {
   min-height: 5.4rem;
@@ -398,11 +412,76 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   position: relative;
   height: 1.5rem;
   border-radius: .18rem;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), var(--grid-line) calc(12.5% - 1px) 12.5%);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(4.1667% - 1px), var(--grid-line) calc(4.1667% - 1px) 4.1667%);
+}
+
+.monitor-down {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  min-width: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  background:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--state-unknown) 30%, var(--panel)) 0 4px,
+      color-mix(in srgb, var(--state-unknown) 45%, var(--panel)) 4px 8px
+    );
+  font-size: .58rem;
+  line-height: 1.3rem;
+  text-align: center;
+  text-transform: none;
+  white-space: nowrap;
+}
+.hours .monitor-down {
+  top: 1.15rem;
+  line-height: 1.45rem;
+}
+
+.current-time-marker {
+  position: absolute;
+  top: -.2rem;
+  bottom: -.2rem;
+  z-index: 3;
+  width: 2px;
+  background: var(--danger);
+  pointer-events: none;
+}
+.current-time-marker::before {
+  position: absolute;
+  top: -.14rem;
+  left: 50%;
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: var(--danger);
+  content: "";
+  transform: translateX(-50%);
+}
+.hours .current-time-marker {
+  top: 1rem;
+  bottom: 0;
+}
+.current-time-label {
+  position: absolute;
+  top: 1.5rem;
+  left: .38rem;
+  width: max-content;
+  color: var(--danger);
+  font-size: .58rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.empty-timeline-row .person-name {
+  color: var(--muted);
 }
 
 .state-segment {
   position: absolute;
+  z-index: 1;
   top: .14rem;
   min-width: 3px;
   height: 1.22rem;

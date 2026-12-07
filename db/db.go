@@ -83,6 +83,19 @@ var createMeetMonitorStateTable = `
 		updated_at INTEGER NOT NULL
 	);`
 
+var createMeetMonitorAvailabilityTable = `
+	CREATE TABLE IF NOT EXISTS meet_monitor_availability (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		meeting_code TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		ended_at INTEGER
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_meet_monitor_availability_open
+		ON meet_monitor_availability(meeting_code)
+		WHERE ended_at IS NULL;
+	CREATE INDEX IF NOT EXISTS idx_meet_monitor_availability_range
+		ON meet_monitor_availability(meeting_code, started_at, ended_at);`
+
 var createAttendanceSpansTable = `
 	CREATE TABLE IF NOT EXISTS attendance_spans (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -376,6 +389,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	); err != nil {
 		database.Close()
 		return nil, nil, err
+	}
+	if _, err = database.ExecContext(ctx, createMeetMonitorAvailabilityTable); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create meet monitor availability schema: %w", err)
 	}
 	if _, err = database.ExecContext(ctx, createAttendanceSpansTable); err != nil {
 		database.Close()

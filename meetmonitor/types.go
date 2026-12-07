@@ -106,11 +106,17 @@ type AttendanceMediaSpan struct {
 	EndReason     string
 }
 
+type MonitorAvailabilitySpan struct {
+	StartedAt time.Time
+	EndedAt   *time.Time
+}
+
 type StateStore interface {
 	Load(context.Context, string) (PersistedState, error)
 	Save(context.Context, PersistedState) error
 	ListAttendance(context.Context, string, time.Time, time.Time) ([]AttendanceSpan, error)
 	ListAttendanceMedia(context.Context, string, time.Time, time.Time) ([]AttendanceMediaSpan, error)
+	ListMonitorAvailability(context.Context, string, time.Time, time.Time) ([]MonitorAvailabilitySpan, error)
 }
 
 type JobCreator interface {

@@ -268,6 +268,81 @@ func (s *Service) AttendanceMedia(
 	return result, nil
 }
 
+func (s *Service) MonitorDowntime(
+	ctx context.Context,
+	from time.Time,
+	to time.Time,
+) ([]MonitorAvailabilitySpan, error) {
+	from = from.UTC()
+	to = to.UTC()
+	if from.IsZero() || to.IsZero() || !from.Before(to) ||
+		to.Sub(from) > 400*24*time.Hour {
+		return nil, ErrInvalidAttendanceRange
+	}
+
+	observedTo := to
+	now := s.now().UTC()
+	if now.Before(observedTo) {
+		observedTo = now
+	}
+	if !from.Before(observedTo) {
+		return []MonitorAvailabilitySpan{}, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	online, err := s.store.ListMonitorAvailability(ctx, s.meeting, from, observedTo)
+	if err != nil {
+		return nil, err
+	}
+	state, stateErr := s.store.Load(ctx, s.meeting)
+	if stateErr != nil && !errors.Is(stateErr, ErrNotSeen) {
+		return nil, stateErr
+	}
+	onlineThrough := observedTo
+	if stateErr == nil && !isOnline(now, state.LastHeartbeatAt) &&
+		state.LastHeartbeatAt.Before(onlineThrough) {
+		onlineThrough = state.LastHeartbeatAt.UTC()
+	}
+
+	cursor := from
+	gaps := make([]MonitorAvailabilitySpan, 0)
+	for _, span := range online {
+		start := span.StartedAt.UTC()
+		if start.Before(from) {
+			start = from
+		}
+		end := onlineThrough
+		if span.EndedAt != nil && span.EndedAt.Before(end) {
+			end = span.EndedAt.UTC()
+		}
+		if end.After(observedTo) {
+			end = observedTo
+		}
+		if end.Before(start) {
+			continue
+		}
+		if start.After(cursor) {
+			gapEnd := start
+			gaps = append(gaps, MonitorAvailabilitySpan{
+				StartedAt: cursor,
+				EndedAt:   &gapEnd,
+			})
+		}
+		if end.After(cursor) {
+			cursor = end
+		}
+	}
+	if cursor.Before(observedTo) {
+		gapEnd := observedTo
+		gaps = append(gaps, MonitorAvailabilitySpan{
+			StartedAt: cursor,
+			EndedAt:   &gapEnd,
+		})
+	}
+	return gaps, nil
+}
+
 func (s *Service) accept(
 	ctx context.Context,
 	snapshot Snapshot,

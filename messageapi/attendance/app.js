@@ -9,6 +9,7 @@
     anchor: new Date(),
     spans: [],
     media: [],
+    monitorGaps: [],
     generatedAt: new Date(),
     botHeartbeatAt: null,
     monitorHeartbeatAt: null,
@@ -304,6 +305,32 @@
     summary.replaceChildren(card);
   };
 
+  const addDayContext = (track, range, showLabels = false) => {
+    for (const gap of state.monitorGaps) {
+      const start = new Date(Math.max(new Date(gap.startedAt), range.from));
+      const end = new Date(Math.min(new Date(gap.endedAt), range.to));
+      if (end <= start) continue;
+      const overlay = element('div', 'monitor-down');
+      overlay.style.left = `${((start - range.from) / DAY) * 100}%`;
+      overlay.style.width = `${((end - start) / DAY) * 100}%`;
+      overlay.title = `Monitor down · ${timeLabel.format(start)}–${timeLabel.format(end)}`;
+      overlay.setAttribute('aria-label', overlay.title);
+      if (showLabels) overlay.append(element('span', '', 'Monitor down'));
+      track.append(overlay);
+    }
+
+    const now = state.generatedAt;
+    if (now >= range.from && now < range.to) {
+      const marker = element('div', 'current-time-marker');
+      marker.style.left = `${((now - range.from) / DAY) * 100}%`;
+      marker.setAttribute('aria-label', `Current time ${timeLabel.format(now)}`);
+      if (showLabels) {
+        marker.append(element('span', 'current-time-label', `Now ${timeLabel.format(now)}`));
+      }
+      track.append(marker);
+    }
+  };
+
   const emptyState = () => {
     calendar.replaceChildren(element('div', 'empty', 'No attendance was recorded in this period.'));
   };
@@ -311,16 +338,25 @@
   const renderDay = range => {
     hideSegmentTooltip();
     const groups = groupByName(filteredSpans());
-    if (!groups.length) return emptyState();
     const fragment = document.createDocumentFragment();
     const head = element('div', 'timeline-head');
     head.append(element('div', '', 'Person'));
     const hours = element('div', 'hours');
-    for (let hour = 0; hour < 24; hour += 3) {
+    for (let hour = 0; hour < 24; hour++) {
       hours.append(element('span', '', hourLabel(hour)));
     }
+    addDayContext(hours, range, true);
     head.append(hours);
     fragment.append(head);
+
+    if (!groups.length) {
+      const row = element('div', 'timeline-row empty-timeline-row');
+      row.append(element('div', 'person-name', 'No attendance'));
+      const track = element('div', 'timeline-track');
+      addDayContext(track, range);
+      row.append(track);
+      fragment.append(row);
+    }
 
     for (const [name, spans] of groups) {
       const row = element('div', 'timeline-row');
@@ -345,6 +381,7 @@
       );
 
       const track = element('div', 'timeline-track');
+      addDayContext(track, range);
       for (const segment of timelineSegments(spans, personMedia, range.from, range.to)) {
         const bar = element('div', `state-segment ${segment.stateClass}`);
         bar.style.left = `${((segment.start - range.from) / DAY) * 100}%`;
@@ -492,6 +529,7 @@
       const data = await response.json();
       state.spans = data.spans || [];
       state.media = data.media || [];
+      state.monitorGaps = data.monitorGaps || [];
       state.generatedAt = new Date(data.generatedAt);
       state.botHeartbeatAt = data.botHeartbeatAt;
       state.monitorHeartbeatAt = data.monitorHeartbeatAt;

@@ -59,14 +59,20 @@ type attendanceMediaSpanResponse struct {
 	Open      bool    `json:"open"`
 }
 
+type attendanceMonitorGapResponse struct {
+	StartedAt string `json:"startedAt"`
+	EndedAt   string `json:"endedAt"`
+}
+
 type attendanceResponse struct {
-	From               string                        `json:"from"`
-	To                 string                        `json:"to"`
-	GeneratedAt        string                        `json:"generatedAt"`
-	BotHeartbeatAt     *string                       `json:"botHeartbeatAt"`
-	MonitorHeartbeatAt *string                       `json:"monitorHeartbeatAt"`
-	Spans              []attendanceSpanResponse      `json:"spans"`
-	Media              []attendanceMediaSpanResponse `json:"media"`
+	From               string                         `json:"from"`
+	To                 string                         `json:"to"`
+	GeneratedAt        string                         `json:"generatedAt"`
+	BotHeartbeatAt     *string                        `json:"botHeartbeatAt"`
+	MonitorHeartbeatAt *string                        `json:"monitorHeartbeatAt"`
+	MonitorGaps        []attendanceMonitorGapResponse `json:"monitorGaps"`
+	Spans              []attendanceSpanResponse       `json:"spans"`
+	Media              []attendanceMediaSpanResponse  `json:"media"`
 }
 
 func (server *Server) serveAttendance(writer http.ResponseWriter, request *http.Request) {
@@ -526,6 +532,15 @@ func (server *Server) getAttendanceSpans(writer http.ResponseWriter, request *ht
 		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
+	monitorGaps, err := server.meet.MonitorDowntime(request.Context(), from, to)
+	if errors.Is(err, meetmonitor.ErrInvalidAttendanceRange) {
+		writeError(writer, http.StatusBadRequest, "invalid_range", "attendance range must be between one instant and 400 days")
+		return
+	}
+	if err != nil {
+		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
 	monitorStatus, err := server.meet.Status(request.Context())
 	if err != nil {
 		writeError(writer, http.StatusInternalServerError, "internal_error", "internal server error")
@@ -554,8 +569,18 @@ func (server *Server) getAttendanceSpans(writer http.ResponseWriter, request *ht
 		GeneratedAt:        server.now().UTC().Format(time.RFC3339),
 		BotHeartbeatAt:     botHeartbeatAt,
 		MonitorHeartbeatAt: monitorHeartbeatAt,
+		MonitorGaps:        make([]attendanceMonitorGapResponse, 0, len(monitorGaps)),
 		Spans:              make([]attendanceSpanResponse, 0, len(spans)),
 		Media:              make([]attendanceMediaSpanResponse, 0, len(media)),
+	}
+	for _, gap := range monitorGaps {
+		if gap.EndedAt == nil {
+			continue
+		}
+		response.MonitorGaps = append(response.MonitorGaps, attendanceMonitorGapResponse{
+			StartedAt: gap.StartedAt.Format(time.RFC3339),
+			EndedAt:   gap.EndedAt.Format(time.RFC3339),
+		})
 	}
 	for _, span := range spans {
 		item := attendanceSpanResponse{
