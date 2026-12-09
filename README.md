@@ -558,6 +558,63 @@ Meet extension and deployment tasks remain available.
 To switch hosts, change the file to exactly one target, commit it, and push to
 `master`. Both hosts apply the selection on their next one-minute poll.
 
+#### Port the phone runtime to Windows
+
+The runtime transfer scripts preserve the linked WhatsApp session, mappings,
+reminders, attendance history, configuration, Calendar credentials, and
+Cloudflare tunnel token. They do not copy the Android Chromium profile or local
+assistant model.
+
+First update the phone checkout and create an encrypted cutover bundle. The
+`--cutover` flag pauses the phone bot, Meet monitor, tunnel, and local assistant
+before SQLite is backed up, preventing the laptop and phone from running the
+same WhatsApp session:
+
+```sh
+cd ~/ASG-bot
+git pull
+chmod +x scripts/deploy/export-runtime-termux.sh
+./scripts/deploy/export-runtime-termux.sh \
+  --cutover \
+  --output "$HOME/storage/downloads/asg-bot-port.tar.gz.enc"
+```
+
+Choose a strong transfer passphrase and copy the encrypted file from the
+phone's Downloads folder to the laptop. From a clean Windows clone, import it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File `
+  .\scripts\deploy\import-runtime-windows.ps1 `
+  -BundlePath "$HOME\Downloads\asg-bot-port.tar.gz.enc"
+```
+
+The importer rewrites phone-only absolute paths, installs Windows auto-deploy,
+and leaves the Windows bot inactive while Git still targets Termux. If a tunnel
+token was present, install the dashboard tunnel from elevated PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File `
+  .\scripts\deploy\install-attendance-tunnel-windows.ps1
+```
+
+Load the Meet Monitor from
+`%LOCALAPPDATA%\ASGBotDeploy\meet-monitor`, sign in to Google Meet, and update
+`apiAllowedOrigins` in the imported config if the extension ID changed. Then
+perform the single coordinated cutover:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File `
+  .\scripts\deploy\switch-active-host.ps1 -HostName windows
+```
+
+Both deployers apply the tracked target within one minute. Verify `/ping`,
+`/status`, `/incall`, the dashboard, and one test reminder before deleting the
+encrypted bundle. To cancel before switching, resume the phone with:
+
+```sh
+./scripts/deploy/export-runtime-termux.sh --resume-only
+```
+
 #### Headless Meet Monitor on Termux
 
 The phone can run desktop Chromium inside Debian/proot on an Xvfb virtual

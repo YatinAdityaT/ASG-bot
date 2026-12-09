@@ -59,6 +59,7 @@ assistant_supervisor_pid_path="$assistant_root/runtime/supervisor.pid"
 assistant_server_pid_path="$assistant_root/runtime/server.pid"
 assistant_runtime_source_path="$assistant_root/runtime/source-id.txt"
 assistant_benchmark_source_path="$assistant_root/runtime/benchmark-source-id.txt"
+port_pause_path="$runtime_dir/port-paused"
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$deploy_log"
@@ -435,6 +436,20 @@ fi
 if [[ ! -f "$config_path" ]]; then
     log "deployment failed: missing $config_path"
     exit 1
+fi
+if [[ -f "$port_pause_path" ]]; then
+    previous_mode=""
+    [[ -f "$runtime_mode_path" ]] &&
+        previous_mode="$(tr -d '[:space:]' <"$runtime_mode_path")"
+    stop_bot
+    stop_headless_monitor
+    stop_attendance_tunnel
+    stop_local_assistant
+    printf '%s' "port-paused" >"$runtime_mode_path"
+    if [[ "$previous_mode" != "port-paused" ]]; then
+        log "paused phone services for runtime export/cutover"
+    fi
+    exit 0
 fi
 if ! import_identity_mappings; then
     exit 1
