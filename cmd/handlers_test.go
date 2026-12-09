@@ -129,7 +129,7 @@ func TestDNDCommandSuppressesMappedPersonUntilEndOfDate(t *testing.T) {
 	handled, err := manager.RouteMessageHandled(
 		conn,
 		ctx,
-		messageEvent("dnd Aditi tomorrow"),
+		messageEvent("/dnd Aditi tomorrow"),
 	)
 	if err != nil || !handled {
 		t.Fatalf("RouteMessageHandled() = %v, %v", handled, err)
@@ -164,7 +164,7 @@ func TestDNDCommandRejectsNonAdmin(t *testing.T) {
 	handled, err := manager.RouteMessageHandled(
 		conn,
 		context.Background(),
-		messageEvent("dnd yatin 6pm"),
+		messageEvent("/dnd yatin 6pm"),
 	)
 	if err != nil || !handled {
 		t.Fatalf("RouteMessageHandled() = %v, %v", handled, err)

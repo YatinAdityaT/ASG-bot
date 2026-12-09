@@ -251,7 +251,16 @@ func TestRouteMessageIgnoresNonCommandText(t *testing.T) {
 	sender := &fakeSender{}
 	manager := NewCommandManager(sender, nil, func() {})
 
-	manager.RouteMessage(nil, context.Background(), messageEvent("hello"))
+	for _, text := range []string{"hello", "dnd yatin tomorrow"} {
+		handled, err := manager.RouteMessageHandled(
+			nil,
+			context.Background(),
+			messageEvent(text),
+		)
+		if err != nil || handled {
+			t.Fatalf("RouteMessageHandled(%q) = %v, %v", text, handled, err)
+		}
+	}
 
 	if len(sender.messages) != 0 {
 		t.Fatalf("sent %d messages, want none", len(sender.messages))

@@ -15,10 +15,10 @@ import (
 )
 
 const dndUsage = "DND commands:\n" +
-	"dnd <name> <date or time>\n" +
-	"dnd <name> off\n" +
-	"dnd list\n" +
-	"Examples: dnd yatin 6pm · dnd Aditi tomorrow · dnd yatin off"
+	"/dnd <name> <date or time>\n" +
+	"/dnd <name> off\n" +
+	"/dnd list\n" +
+	"Examples: /dnd yatin 6pm · /dnd Aditi tomorrow · /dnd yatin off"
 
 var (
 	dndExplicitTime = regexp.MustCompile(
