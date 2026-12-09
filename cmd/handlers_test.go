@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"whatsappBot/accountability"
 	appdb "whatsappBot/db"
 	"whatsappBot/identity"
 	"whatsappBot/meetmonitor"
@@ -171,6 +172,67 @@ func TestDNDCommandRejectsNonAdmin(t *testing.T) {
 	}
 	if got := sentText(t, sender); !strings.Contains(got, "permission") {
 		t.Fatalf("non-admin DND reply = %q", got)
+	}
+}
+
+func TestRoutineCommandsListAndUpdateWeeklySchedule(t *testing.T) {
+	conn := openTestDB(t)
+	ctx := context.Background()
+	person, err := identity.NewStore(conn).Add(
+		ctx,
+		"yatin",
+		"Yatin",
+		"916355442207@s.whatsapp.net",
+		"Yatin T",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accountability.NewStore(conn).UpsertRoutine(
+		ctx,
+		accountability.Routine{
+			ChatID:             "123@g.us",
+			OwnerPersonID:      person.ID,
+			Name:               "Gym",
+			Weekday:            time.Tuesday,
+			LocalStartMinutes:  16 * 60,
+			Timezone:           "Asia/Kolkata",
+			PreparationMinutes: 30,
+			FollowupMinutes:    15,
+			DurationMinutes:    120,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeSender{}
+	manager := NewCommandManager(sender, []string{"456"}, nil)
+	if err := manager.RouteMessage(
+		conn,
+		ctx,
+		messageEvent("/routine set Gym Tue Thu 6pm"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentText(t, sender); !strings.Contains(
+		got,
+		"Updated Gym to Tue/Thu at 6:00 PM IST",
+	) {
+		t.Fatalf("set routine reply = %q", got)
+	}
+
+	sender.messages = nil
+	if err := manager.RouteMessage(
+		conn,
+		ctx,
+		messageEvent("/routine list"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentText(t, sender); !strings.Contains(
+		got,
+		"Gym — Tue/Thu at 6:00 PM",
+	) {
+		t.Fatalf("routine list reply = %q", got)
 	}
 }
 

@@ -43,20 +43,29 @@ type Routine struct {
 	DurationMinutes    int
 }
 
+type RoutineSchedule struct {
+	Routine
+	OwnerName   string
+	BuddyName   string
+	Active      bool
+	PausedUntil *time.Time
+}
+
 type Action struct {
-	OccurrenceID   int64
-	RoutineID      int64
-	Phase          Phase
-	DueAt          time.Time
-	ScheduledStart time.Time
-	ChatID         string
-	RoutineName    string
-	OwnerName      string
-	OwnerJID       string
-	BuddyName      string
-	BuddyJID       string
-	Duration       time.Duration
-	Followup       time.Duration
+	OccurrenceID    int64
+	RoutineID       int64
+	Phase           Phase
+	DueAt           time.Time
+	ScheduledStart  time.Time
+	ChatID          string
+	RoutineName     string
+	OwnerName       string
+	OwnerJID        string
+	BuddyName       string
+	BuddyJID        string
+	Duration        time.Duration
+	Followup        time.Duration
+	PreparationSent bool
 }
 
 type Delivery struct {
@@ -142,6 +151,297 @@ func (s *Store) UpsertRoutine(ctx context.Context, routine Routine) (int64, erro
 	return id, nil
 }
 
+func (s *Store) ListRoutines(
+	ctx context.Context,
+	chatID string,
+) ([]RoutineSchedule, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT r.id, r.chat_id, r.owner_person_id, r.buddy_person_id,
+			r.name, r.weekday, r.local_start_minutes, r.timezone,
+			r.preparation_minutes, r.followup_minutes, r.duration_minutes,
+			r.active, r.paused_until, owner.canonical_name,
+			COALESCE(buddy.canonical_name, '')
+		FROM accountability_routines AS r
+		JOIN people AS owner ON owner.id = r.owner_person_id
+		LEFT JOIN people AS buddy ON buddy.id = r.buddy_person_id
+		WHERE r.chat_id = ?
+		ORDER BY r.name COLLATE NOCASE, r.weekday, r.local_start_minutes
+	`, strings.TrimSpace(chatID))
+	if err != nil {
+		return nil, fmt.Errorf("list accountability routines: %w", err)
+	}
+	defer rows.Close()
+
+	routines := make([]RoutineSchedule, 0)
+	for rows.Next() {
+		var (
+			routine     RoutineSchedule
+			pausedUntil sql.NullInt64
+		)
+		if err := rows.Scan(
+			&routine.ID,
+			&routine.ChatID,
+			&routine.OwnerPersonID,
+			&routine.BuddyPersonID,
+			&routine.Name,
+			&routine.Weekday,
+			&routine.LocalStartMinutes,
+			&routine.Timezone,
+			&routine.PreparationMinutes,
+			&routine.FollowupMinutes,
+			&routine.DurationMinutes,
+			&routine.Active,
+			&pausedUntil,
+			&routine.OwnerName,
+			&routine.BuddyName,
+		); err != nil {
+			return nil, fmt.Errorf("scan accountability routine: %w", err)
+		}
+		if pausedUntil.Valid {
+			value := time.Unix(0, pausedUntil.Int64).UTC()
+			routine.PausedUntil = &value
+		}
+		routines = append(routines, routine)
+	}
+	return routines, rows.Err()
+}
+
+func (s *Store) SetRoutineSchedule(
+	ctx context.Context,
+	chatID, name string,
+	weekdays []time.Weekday,
+	localStartMinutes int,
+) error {
+	if len(weekdays) == 0 ||
+		localStartMinutes < 0 ||
+		localStartMinutes > 1439 {
+		return errors.New("invalid routine schedule")
+	}
+	chatID = strings.TrimSpace(chatID)
+	name = strings.TrimSpace(name)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var template Routine
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, chat_id, owner_person_id, buddy_person_id, name,
+			weekday, local_start_minutes, timezone, preparation_minutes,
+			followup_minutes, duration_minutes
+		FROM accountability_routines
+		WHERE chat_id = ? AND name = ? COLLATE NOCASE
+		ORDER BY active DESC, id
+		LIMIT 1
+	`, chatID, name).Scan(
+		&template.ID,
+		&template.ChatID,
+		&template.OwnerPersonID,
+		&template.BuddyPersonID,
+		&template.Name,
+		&template.Weekday,
+		&template.LocalStartMinutes,
+		&template.Timezone,
+		&template.PreparationMinutes,
+		&template.FollowupMinutes,
+		&template.DurationMinutes,
+	)
+	if err != nil {
+		return err
+	}
+	stamp := s.now().UTC().UnixNano()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE accountability_routines
+		SET active = 0, updated_at = ?
+		WHERE chat_id = ? AND name = ? COLLATE NOCASE
+	`, stamp, chatID, name); err != nil {
+		return fmt.Errorf("deactivate prior routine schedule: %w", err)
+	}
+	for _, weekday := range weekdays {
+		var id int64
+		err := tx.QueryRowContext(ctx, `
+			SELECT id
+			FROM accountability_routines
+			WHERE chat_id = ? AND name = ? COLLATE NOCASE
+				AND weekday = ? AND local_start_minutes = ?
+			ORDER BY id
+			LIMIT 1
+		`, chatID, name, int(weekday), localStartMinutes).Scan(&id)
+		switch {
+		case err == nil:
+			_, err = tx.ExecContext(ctx, `
+				UPDATE accountability_routines
+				SET active = 1, paused_until = NULL, updated_at = ?
+				WHERE id = ?
+			`, stamp, id)
+		case errors.Is(err, sql.ErrNoRows):
+			_, err = tx.ExecContext(ctx, `
+				INSERT INTO accountability_routines (
+					chat_id, owner_person_id, buddy_person_id, name,
+					weekday, local_start_minutes, timezone,
+					preparation_minutes, followup_minutes, duration_minutes,
+					active, created_at, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+			`, chatID, template.OwnerPersonID, nullablePerson(template.BuddyPersonID),
+				template.Name, int(weekday), localStartMinutes,
+				template.Timezone, template.PreparationMinutes,
+				template.FollowupMinutes, template.DurationMinutes,
+				stamp, stamp)
+		}
+		if err != nil {
+			return fmt.Errorf("save routine schedule: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) PauseRoutine(
+	ctx context.Context,
+	chatID, name string,
+	until time.Time,
+) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	stamp := s.now().UTC().UnixNano()
+	result, err := tx.ExecContext(ctx, `
+		UPDATE accountability_routines
+		SET paused_until = ?, updated_at = ?
+		WHERE chat_id = ? AND name = ? COLLATE NOCASE AND active = 1
+	`, until.UTC().UnixNano(), stamp,
+		strings.TrimSpace(chatID), strings.TrimSpace(name))
+	if err != nil {
+		return 0, fmt.Errorf("pause accountability routine: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE accountability_occurrences
+		SET status = 'skipped',
+			next_action = 'none',
+			next_action_at = NULL,
+			skipped_at = ?,
+			skip_reason = 'routine paused',
+			updated_at = ?
+		WHERE status = 'pending'
+			AND scheduled_start_at < ?
+			AND routine_id IN (
+				SELECT id
+				FROM accountability_routines
+				WHERE chat_id = ? AND name = ? COLLATE NOCASE
+			)
+	`, stamp, stamp, until.UTC().UnixNano(),
+		strings.TrimSpace(chatID), strings.TrimSpace(name)); err != nil {
+		return 0, fmt.Errorf("skip paused routine occurrences: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return changed, nil
+}
+
+func (s *Store) MoveOccurrence(
+	ctx context.Context,
+	chatID, name string,
+	date time.Time,
+	start time.Time,
+) error {
+	return s.overrideOccurrence(ctx, chatID, name, date, start, false)
+}
+
+func (s *Store) SkipOccurrence(
+	ctx context.Context,
+	chatID, name string,
+	date time.Time,
+) error {
+	return s.overrideOccurrence(ctx, chatID, name, date, time.Time{}, true)
+}
+
+func (s *Store) overrideOccurrence(
+	ctx context.Context,
+	chatID, name string,
+	date, start time.Time,
+	skip bool,
+) error {
+	chatID = strings.TrimSpace(chatID)
+	name = strings.TrimSpace(name)
+	location := date.Location()
+	dateKey := date.In(location).Format("2006-01-02")
+	var (
+		routineID  int64
+		prepMinute int
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, preparation_minutes
+		FROM accountability_routines
+		WHERE chat_id = ? AND name = ? COLLATE NOCASE
+		ORDER BY (weekday = ?) DESC, active DESC, id
+		LIMIT 1
+	`, chatID, name, int(date.In(location).Weekday())).Scan(
+		&routineID,
+		&prepMinute,
+	)
+	if err != nil {
+		return err
+	}
+	stamp := s.now().UTC().UnixNano()
+	if skip {
+		if start.IsZero() {
+			start = time.Date(
+				date.Year(), date.Month(), date.Day(),
+				0, 0, 0, 0, location,
+			)
+		}
+		_, err = s.db.ExecContext(ctx, `
+			INSERT INTO accountability_occurrences (
+				routine_id, occurrence_date, scheduled_start_at,
+				status, next_action, next_action_at, skipped_at,
+				skip_reason, created_at, updated_at
+			) VALUES (?, ?, ?, 'skipped', 'none', NULL, ?, 'scheduled skip', ?, ?)
+			ON CONFLICT (routine_id, occurrence_date) DO UPDATE SET
+				status = 'skipped',
+				next_action = 'none',
+				next_action_at = NULL,
+				skipped_at = excluded.skipped_at,
+				skip_reason = excluded.skip_reason,
+				updated_at = excluded.updated_at
+		`, routineID, dateKey, start.UTC().UnixNano(), stamp, stamp, stamp)
+		return err
+	}
+	preparationAt := start.Add(-time.Duration(prepMinute) * time.Minute)
+	dueAt := preparationAt
+	phase := PhasePreparation
+	if !s.now().Before(start) || prepMinute == 0 {
+		dueAt = start
+		phase = PhaseStart
+	} else if s.now().After(preparationAt) {
+		dueAt = s.now()
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO accountability_occurrences (
+			routine_id, occurrence_date, scheduled_start_at,
+			status, next_action, next_action_at, created_at, updated_at
+		) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+		ON CONFLICT (routine_id, occurrence_date) DO UPDATE SET
+			scheduled_start_at = excluded.scheduled_start_at,
+			status = 'pending',
+			next_action = excluded.next_action,
+			next_action_at = excluded.next_action_at,
+			started_at = NULL,
+			completed_at = NULL,
+			skipped_at = NULL,
+			skip_reason = NULL,
+			updated_at = excluded.updated_at
+	`, routineID, dateKey, start.UTC().UnixNano(), string(phase),
+		dueAt.UTC().UnixNano(), stamp, stamp)
+	return err
+}
+
 func (s *Store) DueActions(ctx context.Context, now time.Time) ([]Action, error) {
 	if err := s.ensureOccurrences(ctx, now); err != nil {
 		return nil, err
@@ -152,8 +452,9 @@ func (s *Store) DueActions(ctx context.Context, now time.Time) ([]Action, error)
 			o.scheduled_start_at, r.chat_id, r.name,
 			owner.canonical_name, owner.whatsapp_jid,
 			COALESCE(buddy.canonical_name, ''),
-			COALESCE(buddy.whatsapp_jid, ''), r.duration_minutes,
-			r.followup_minutes
+			COALESCE(buddy.whatsapp_jid, ''),
+			COALESCE(o.duration_override_minutes, r.duration_minutes),
+			r.followup_minutes, o.preparation_sent_at
 		FROM accountability_occurrences o
 		JOIN accountability_routines r ON r.id = o.routine_id
 		JOIN people owner ON owner.id = r.owner_person_id
@@ -174,11 +475,13 @@ func (s *Store) DueActions(ctx context.Context, now time.Time) ([]Action, error)
 		var phase string
 		var dueAt, scheduledStart int64
 		var durationMinutes, followupMinutes int
+		var preparationSent sql.NullInt64
 		if err := rows.Scan(
 			&action.OccurrenceID, &action.RoutineID, &phase, &dueAt,
 			&scheduledStart, &action.ChatID, &action.RoutineName,
 			&action.OwnerName, &action.OwnerJID, &action.BuddyName,
 			&action.BuddyJID, &durationMinutes, &followupMinutes,
+			&preparationSent,
 		); err != nil {
 			return nil, fmt.Errorf("scan accountability action: %w", err)
 		}
@@ -187,6 +490,7 @@ func (s *Store) DueActions(ctx context.Context, now time.Time) ([]Action, error)
 		action.ScheduledStart = time.Unix(0, scheduledStart).UTC()
 		action.Duration = time.Duration(durationMinutes) * time.Minute
 		action.Followup = time.Duration(followupMinutes) * time.Minute
+		action.PreparationSent = preparationSent.Valid
 		actions = append(actions, action)
 	}
 	return actions, rows.Err()
@@ -198,7 +502,8 @@ func (s *Store) ensureOccurrences(ctx context.Context, now time.Time) error {
 			preparation_minutes, followup_minutes
 		FROM accountability_routines
 		WHERE active = 1
-	`)
+			AND (paused_until IS NULL OR paused_until <= ?)
+	`, now.UTC().UnixNano())
 	if err != nil {
 		return fmt.Errorf("query active accountability routines: %w", err)
 	}
@@ -288,8 +593,12 @@ func (s *Store) MarkDelivered(
 		nextAt = action.ScheduledStart.Add(action.Followup).UTC().UnixNano()
 		sentColumn = "start_sent_at"
 	case PhaseFollowup:
-		nextAction = string(PhaseEscalation)
-		nextAt = action.ScheduledStart.Add(2 * action.Followup).UTC().UnixNano()
+		if action.PreparationSent || action.BuddyJID == "" {
+			nextAction, nextAt = "none", nil
+		} else {
+			nextAction = string(PhaseEscalation)
+			nextAt = action.ScheduledStart.Add(2 * action.Followup).UTC().UnixNano()
+		}
 		sentColumn = "followup_sent_at"
 	case PhaseEscalation:
 		nextAction, nextAt = "none", nil
@@ -382,22 +691,6 @@ func (s *Store) ApplyReply(
 	}
 	stamp := actedAt.UTC().UnixNano()
 
-	claim, err := tx.ExecContext(ctx, `
-		UPDATE accountability_prompt_deliveries
-		SET acted_at = ?, action = ?
-		WHERE message_id = ? AND acted_at IS NULL
-	`, stamp, action.Kind, delivery.MessageID)
-	if err != nil {
-		return ReplyResult{}, err
-	}
-	claimed, err := claim.RowsAffected()
-	if err != nil {
-		return ReplyResult{}, err
-	}
-	if claimed == 0 {
-		return ReplyResult{}, ErrAlreadyActed
-	}
-
 	result := ReplyResult{Kind: action.Kind, RoutineName: delivery.RoutineName}
 	var update sql.Result
 	switch action.Kind {
@@ -450,6 +743,14 @@ func (s *Store) ApplyReply(
 	}
 	if changed == 0 {
 		return ReplyResult{}, ErrNotActionable
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE accountability_prompt_deliveries
+		SET acted_at = COALESCE(acted_at, ?),
+			action = COALESCE(action, ?)
+		WHERE message_id = ?
+	`, stamp, action.Kind, delivery.MessageID); err != nil {
+		return ReplyResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return ReplyResult{}, err

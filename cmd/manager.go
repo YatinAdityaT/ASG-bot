@@ -292,6 +292,14 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 	}
 
 	cm.RegisterCommand(Command{
+		Name:           "/routine",
+		Description:    "[Admin only] Lists or changes exercise accountability schedules.",
+		Regex:          regexp.MustCompile(`^/routine(?:\s+(.+))?$`),
+		Callback:       cm.handleRoutine,
+		IsAdminCommand: true,
+	})
+
+	cm.RegisterCommand(Command{
 		Name:           "/map",
 		Description:    "[Admin only] Manages WhatsApp-to-Meet identity mappings.",
 		Regex:          regexp.MustCompile(`^/map(?:\s+(.+))?$`),

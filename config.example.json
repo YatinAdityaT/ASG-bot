@@ -6,6 +6,10 @@
     "120363000000000001@g.us"
   ],
   "accountabilityGroup": "120363000000000002@g.us",
+  "accountabilityCalendarEnabled": false,
+  "accountabilityCalendarId": "",
+  "accountabilityCalendarChatId": "",
+  "accountabilityCalendarCredentialsFile": "",
   "dbPath": "whatsmeow.db",
   "logLevel": "INFO",
   "apiEnabled": true,

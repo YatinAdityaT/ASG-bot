@@ -13,6 +13,7 @@ import (
 	_ "time/tzdata"
 
 	"whatsappBot/accountability"
+	"whatsappBot/accountabilitycalendar"
 	"whatsappBot/bothealth"
 	"whatsappBot/cmd"
 	"whatsappBot/config"
@@ -467,6 +468,28 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 	}
 
 	schedulerCtx, schedulerCancel := context.WithCancel(context.WithoutCancel(ctx))
+	if cfg.AccountabilityCalendarEnabled {
+		calendarSync, calendarErr := accountabilitycalendar.New(
+			database,
+			accountabilitycalendar.Config{
+				CalendarID:      cfg.AccountabilityCalendarID,
+				CredentialsFile: cfg.AccountabilityCalendarCredentialsFile,
+				ChatID:          cfg.AccountabilityCalendarChatID,
+			},
+		)
+		if calendarErr != nil {
+			schedulerCancel()
+			return fmt.Errorf("configure accountability Calendar sync: %w", calendarErr)
+		}
+		if calendarErr := calendarSync.Sync(schedulerCtx); calendarErr != nil {
+			fmt.Fprintf(
+				os.Stderr,
+				"Initial accountability Calendar sync failed: %v\n",
+				calendarErr,
+			)
+		}
+		calendarSync.Start(schedulerCtx, 2*time.Minute)
+	}
 	schedulerDone := deps.startScheduler(
 		schedulerCtx,
 		database,

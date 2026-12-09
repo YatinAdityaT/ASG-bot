@@ -37,49 +37,57 @@ var (
 )
 
 type Config struct {
-	AdminNumbers            []string
-	AllowedGroups           []string
-	AccountabilityGroup     string
-	DBPath                  string
-	LogLevel                string
-	APIEnabled              bool
-	APIAddr                 string
-	MeetCode                string
-	APIToken                string
-	APITargetGroup          string
-	MeetNotificationGroup   string
-	APIAllowedOrigins       []string
-	AttendanceEnabled       bool
-	AttendanceEmail         string
-	AttendancePasswordHash  string
-	AttendanceSessionSecret string
-	LocalAssistantEnabled   bool
-	LocalAssistantGroup     string
-	LocalAssistantEndpoint  string
-	LocalAssistantModel     string
+	AdminNumbers                          []string
+	AllowedGroups                         []string
+	AccountabilityGroup                   string
+	DBPath                                string
+	LogLevel                              string
+	APIEnabled                            bool
+	APIAddr                               string
+	MeetCode                              string
+	APIToken                              string
+	APITargetGroup                        string
+	MeetNotificationGroup                 string
+	APIAllowedOrigins                     []string
+	AttendanceEnabled                     bool
+	AttendanceEmail                       string
+	AttendancePasswordHash                string
+	AttendanceSessionSecret               string
+	LocalAssistantEnabled                 bool
+	LocalAssistantGroup                   string
+	LocalAssistantEndpoint                string
+	LocalAssistantModel                   string
+	AccountabilityCalendarEnabled         bool
+	AccountabilityCalendarID              string
+	AccountabilityCalendarChatID          string
+	AccountabilityCalendarCredentialsFile string
 }
 
 type fileConfig struct {
-	AdminNumbers            []string `json:"adminNumbers"`
-	AllowedGroups           []string `json:"allowedGroups"`
-	AccountabilityGroup     string   `json:"accountabilityGroup"`
-	DBPath                  string   `json:"dbPath"`
-	LogLevel                string   `json:"logLevel"`
-	APIEnabled              *bool    `json:"apiEnabled"`
-	APIAddr                 string   `json:"apiAddr"`
-	MeetCode                string   `json:"meetCode"`
-	APIToken                string   `json:"apiToken"`
-	APITargetGroup          string   `json:"apiTargetGroup"`
-	MeetNotificationGroup   string   `json:"meetNotificationGroup"`
-	APIAllowedOrigins       []string `json:"apiAllowedOrigins"`
-	AttendanceEnabled       *bool    `json:"attendanceEnabled"`
-	AttendanceEmail         string   `json:"attendanceEmail"`
-	AttendancePasswordHash  string   `json:"attendancePasswordHash"`
-	AttendanceSessionSecret string   `json:"attendanceSessionSecret"`
-	LocalAssistantEnabled   *bool    `json:"localAssistantEnabled"`
-	LocalAssistantGroup     string   `json:"localAssistantGroup"`
-	LocalAssistantEndpoint  string   `json:"localAssistantEndpoint"`
-	LocalAssistantModel     string   `json:"localAssistantModel"`
+	AdminNumbers                          []string `json:"adminNumbers"`
+	AllowedGroups                         []string `json:"allowedGroups"`
+	AccountabilityGroup                   string   `json:"accountabilityGroup"`
+	DBPath                                string   `json:"dbPath"`
+	LogLevel                              string   `json:"logLevel"`
+	APIEnabled                            *bool    `json:"apiEnabled"`
+	APIAddr                               string   `json:"apiAddr"`
+	MeetCode                              string   `json:"meetCode"`
+	APIToken                              string   `json:"apiToken"`
+	APITargetGroup                        string   `json:"apiTargetGroup"`
+	MeetNotificationGroup                 string   `json:"meetNotificationGroup"`
+	APIAllowedOrigins                     []string `json:"apiAllowedOrigins"`
+	AttendanceEnabled                     *bool    `json:"attendanceEnabled"`
+	AttendanceEmail                       string   `json:"attendanceEmail"`
+	AttendancePasswordHash                string   `json:"attendancePasswordHash"`
+	AttendanceSessionSecret               string   `json:"attendanceSessionSecret"`
+	LocalAssistantEnabled                 *bool    `json:"localAssistantEnabled"`
+	LocalAssistantGroup                   string   `json:"localAssistantGroup"`
+	LocalAssistantEndpoint                string   `json:"localAssistantEndpoint"`
+	LocalAssistantModel                   string   `json:"localAssistantModel"`
+	AccountabilityCalendarEnabled         *bool    `json:"accountabilityCalendarEnabled"`
+	AccountabilityCalendarID              string   `json:"accountabilityCalendarId"`
+	AccountabilityCalendarChatID          string   `json:"accountabilityCalendarChatId"`
+	AccountabilityCalendarCredentialsFile string   `json:"accountabilityCalendarCredentialsFile"`
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -215,6 +223,46 @@ func Load(getenv func(string) string) (Config, error) {
 		))
 		if cfg.LocalAssistantModel == "" {
 			cfg.LocalAssistantModel = defaultAssistantModel
+		}
+	}
+	calendarEnabledRaw := strings.TrimSpace(value(
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_ENABLED",
+		boolText(fileValues.AccountabilityCalendarEnabled),
+	))
+	switch {
+	case calendarEnabledRaw == "", strings.EqualFold(calendarEnabledRaw, "false"):
+		cfg.AccountabilityCalendarEnabled = false
+	case strings.EqualFold(calendarEnabledRaw, "true"):
+		cfg.AccountabilityCalendarEnabled = true
+	default:
+		return Config{}, fmt.Errorf(
+			"ASG_BOT_ACCOUNTABILITY_CALENDAR_ENABLED must be true or false",
+		)
+	}
+	if cfg.AccountabilityCalendarEnabled {
+		cfg.AccountabilityCalendarID = strings.TrimSpace(value(
+			"ASG_BOT_ACCOUNTABILITY_CALENDAR_ID",
+			fileValues.AccountabilityCalendarID,
+		))
+		cfg.AccountabilityCalendarChatID = strings.TrimSpace(value(
+			"ASG_BOT_ACCOUNTABILITY_CALENDAR_CHAT_ID",
+			fileValues.AccountabilityCalendarChatID,
+		))
+		cfg.AccountabilityCalendarCredentialsFile = strings.TrimSpace(value(
+			"ASG_BOT_ACCOUNTABILITY_CALENDAR_CREDENTIALS_FILE",
+			fileValues.AccountabilityCalendarCredentialsFile,
+		))
+		if !groupJIDPattern.MatchString(cfg.AccountabilityCalendarChatID) ||
+			!contains(allowedGroups, cfg.AccountabilityCalendarChatID) {
+			return Config{}, fmt.Errorf(
+				"accountability Calendar chat must appear in ASG_BOT_ALLOWED_GROUPS",
+			)
+		}
+		if cfg.AccountabilityCalendarID == "" ||
+			cfg.AccountabilityCalendarCredentialsFile == "" {
+			return Config{}, fmt.Errorf(
+				"accountability Calendar sync requires a calendar ID and credentials file",
+			)
 		}
 	}
 	if !cfg.APIEnabled {

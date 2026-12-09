@@ -272,6 +272,7 @@ var createAccountabilityTables = `
 		followup_minutes INTEGER NOT NULL CHECK (followup_minutes >= 0),
 		duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
 		active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+		paused_until INTEGER,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL,
 		FOREIGN KEY (owner_person_id) REFERENCES people(id) ON DELETE CASCADE,
@@ -300,6 +301,9 @@ var createAccountabilityTables = `
 		completed_at INTEGER,
 		skipped_at INTEGER,
 		skip_reason TEXT,
+		duration_override_minutes INTEGER CHECK (
+			duration_override_minutes IS NULL OR duration_override_minutes > 0
+		),
 		preparation_sent_at INTEGER,
 		start_sent_at INTEGER,
 		followup_sent_at INTEGER,
@@ -335,7 +339,22 @@ var createAccountabilityTables = `
 			ON DELETE CASCADE
 	);
 	CREATE INDEX IF NOT EXISTS idx_accountability_deliveries_occurrence
-		ON accountability_prompt_deliveries(occurrence_id, delivered_at);`
+		ON accountability_prompt_deliveries(occurrence_id, delivered_at);
+
+	CREATE TABLE IF NOT EXISTS accountability_calendar_instances (
+		calendar_id TEXT NOT NULL,
+		event_id TEXT NOT NULL,
+		occurrence_id INTEGER NOT NULL,
+		event_start_at INTEGER NOT NULL,
+		last_seen_at INTEGER NOT NULL,
+		PRIMARY KEY (calendar_id, event_id),
+		FOREIGN KEY (occurrence_id) REFERENCES accountability_occurrences(id)
+			ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_accountability_calendar_window
+		ON accountability_calendar_instances(
+			calendar_id, event_start_at, last_seen_at
+		);`
 
 func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, error) {
 	database, err := sql.Open("sqlite", "file:"+path+"?_foreign_keys=on")
@@ -453,6 +472,26 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if _, err = database.ExecContext(ctx, createAccountabilityTables); err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create accountability schema: %w", err)
+	}
+	if err := addColumnIfMissing(
+		ctx,
+		database,
+		"accountability_routines",
+		"paused_until",
+		"INTEGER",
+	); err != nil {
+		database.Close()
+		return nil, nil, err
+	}
+	if err := addColumnIfMissing(
+		ctx,
+		database,
+		"accountability_occurrences",
+		"duration_override_minutes",
+		"INTEGER",
+	); err != nil {
+		database.Close()
+		return nil, nil, err
 	}
 
 	return container, database, nil

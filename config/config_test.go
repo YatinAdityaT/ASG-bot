@@ -30,6 +30,40 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+func TestLoadAccountabilityCalendarConfig(t *testing.T) {
+	env := map[string]string{
+		"ASG_BOT_ADMIN_NUMBERS":                            "111",
+		"ASG_BOT_ALLOWED_GROUPS":                           "123@g.us",
+		"ASG_BOT_ACCOUNTABILITY_GROUP":                     "123@g.us",
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_ENABLED":          "true",
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_ID":               "exercise@example.com",
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_CHAT_ID":          "123@g.us",
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_CREDENTIALS_FILE": "/data/calendar.json",
+	}
+	cfg, err := Load(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AccountabilityCalendarEnabled ||
+		cfg.AccountabilityCalendarID != "exercise@example.com" ||
+		cfg.AccountabilityCalendarChatID != "123@g.us" ||
+		cfg.AccountabilityCalendarCredentialsFile != "/data/calendar.json" {
+		t.Fatalf("Calendar config = %#v", cfg)
+	}
+}
+
+func TestLoadRejectsIncompleteAccountabilityCalendarConfig(t *testing.T) {
+	env := map[string]string{
+		"ASG_BOT_ADMIN_NUMBERS":                   "111",
+		"ASG_BOT_ALLOWED_GROUPS":                  "123@g.us",
+		"ASG_BOT_ACCOUNTABILITY_GROUP":            "123@g.us",
+		"ASG_BOT_ACCOUNTABILITY_CALENDAR_ENABLED": "true",
+	}
+	if _, err := Load(func(key string) string { return env[key] }); err == nil {
+		t.Fatal("Load() error = nil, want missing Calendar settings error")
+	}
+}
+
 func TestLoadRequiresValues(t *testing.T) {
 	tests := []struct {
 		name string

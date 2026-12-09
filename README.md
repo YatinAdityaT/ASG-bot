@@ -54,6 +54,10 @@ stable group IDs live in the ignored local file. Copy `config.example.json` to
 | `ASG_BOT_ADMIN_NUMBERS` | Yes | Comma-separated WhatsApp phone numbers containing digits only, including country code but no `+`, spaces, or punctuation. These users may run `/die`. |
 | `ASG_BOT_ALLOWED_GROUPS` | Yes | Comma-separated numeric WhatsApp group JIDs in `<digits>@g.us` form. Messages from every other chat are ignored. Display names are not accepted. |
 | `ASG_BOT_ACCOUNTABILITY_GROUP` | No | Numeric JID for the main Accountability Subscribers group. It is automatically added to the allowed groups. |
+| `ASG_BOT_ACCOUNTABILITY_CALENDAR_ENABLED` | No | Enables read-only Google Calendar timing sync. Defaults to `false`. |
+| `ASG_BOT_ACCOUNTABILITY_CALENDAR_ID` | With Calendar sync | ID of the dedicated calendar shared with the service account. |
+| `ASG_BOT_ACCOUNTABILITY_CALENDAR_CHAT_ID` | With Calendar sync | WhatsApp group JID containing the matching exercise routines. It must be in the allowed groups. |
+| `ASG_BOT_ACCOUNTABILITY_CALENDAR_CREDENTIALS_FILE` | With Calendar sync | Absolute path to an untracked Google service-account JSON key. |
 | `ASG_BOT_DB_PATH` | No | SQLite file path. Defaults to `whatsmeow.db` in the current directory. |
 | `ASG_BOT_LOG_LEVEL` | No | One of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, or `DISABLED`. Defaults to `INFO`; values are case-sensitive. |
 | `ASG_BOT_API_ENABLED` | No | Case-insensitive literal `true` or `false`; no other aliases are accepted. Defaults to `false`. |
@@ -72,7 +76,10 @@ All Meet reflection—including presence, media, `/w`, and debug chat—uses the
 Meet notification group. The Accountability group receives no Meet reflection.
 
 The JSON file accepts the equivalent keys `adminNumbers`, `allowedGroups`,
-`accountabilityGroup`, `dbPath`, `logLevel`, `apiEnabled`, `apiAddr`,
+`accountabilityGroup`, `accountabilityCalendarEnabled`,
+`accountabilityCalendarId`, `accountabilityCalendarChatId`,
+`accountabilityCalendarCredentialsFile`, `dbPath`,
+`logLevel`, `apiEnabled`, `apiAddr`,
 `meetCode`, `apiToken`, `apiTargetGroup`, `meetNotificationGroup`, and
 `apiAllowedOrigins`, `attendanceEnabled`, and `attendanceSessionSecret`.
 The legacy `attendanceEmail` and `attendancePasswordHash` keys are accepted but
@@ -87,6 +94,33 @@ $env:ASG_BOT_ACCOUNTABILITY_GROUP = "120363012345678902@g.us"
 $env:ASG_BOT_DB_PATH = (Join-Path $PWD "whatsmeow.db")
 $env:ASG_BOT_LOG_LEVEL = "INFO"
 ```
+
+### Exercise accountability Calendar
+
+Use a dedicated Google Calendar rather than granting access to a personal
+calendar:
+
+1. Enable Google Calendar API in a Google Cloud project and create a service
+   account with a JSON key.
+2. Create a calendar such as `Exercise Accountability` and share it read-only
+   with the service account's `client_email`.
+3. Copy the calendar ID from Google Calendar settings.
+4. Store the JSON key outside the repository with owner-only file permissions,
+   then configure the four Calendar settings above.
+5. Event titles must exactly match an existing routine name, such as `Gym`,
+   `Swimming`, `Walk to office`, `Walk home`, or `Daily correctives`.
+
+The bot synchronizes at startup and every two minutes. Event start and duration
+override that occurrence; moving or deleting an event moves or skips it.
+All-day events and unknown titles are ignored. Calendar access is read-only.
+
+Routine administrators can also use:
+
+- `/routine list`
+- `/routine move Gym today 6pm`
+- `/routine set Gym Tue Thu 6pm`
+- `/routine pause Swimming until Jan 3`
+- `/routine skip Walk to office tomorrow`
 
 Enable the API for a desktop session with a randomly generated token:
 

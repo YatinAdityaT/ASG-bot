@@ -34,6 +34,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"accountability_routines",
 		"accountability_occurrences",
 		"accountability_prompt_deliveries",
+		"accountability_calendar_instances",
 		"idx_remind_at",
 		"idx_reminders_requester_chat",
 		"idx_reminder_deliveries_source",
@@ -52,6 +53,7 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		"idx_accountability_routines_active",
 		"idx_accountability_occurrences_due",
 		"idx_accountability_deliveries_occurrence",
+		"idx_accountability_calendar_window",
 	} {
 		var found string
 		err := conn.QueryRow(
@@ -92,6 +94,13 @@ func TestSetupDBCreatesApplicationSchema(t *testing.T) {
 		assertColumn(t, conn, "meet_reminders", column)
 	}
 	assertColumn(t, conn, "reminder_deliveries", "acted_at")
+	assertColumn(t, conn, "accountability_routines", "paused_until")
+	assertColumn(
+		t,
+		conn,
+		"accountability_occurrences",
+		"duration_override_minutes",
+	)
 
 	for _, column := range []string{
 		"id",

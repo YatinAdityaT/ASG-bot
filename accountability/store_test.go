@@ -57,6 +57,116 @@ func TestDNDStoreSetsListsAndClearsQuietPeriod(t *testing.T) {
 	}
 }
 
+func TestRoutineScheduleManagement(t *testing.T) {
+	ctx := context.Background()
+	_, database, err := appdb.SetupDB(
+		ctx,
+		filepath.Join(t.TempDir(), "routine-management.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	ownerID := insertPerson(
+		t,
+		database,
+		"yatin",
+		"Yatin",
+		"916355442207@s.whatsapp.net",
+	)
+	store := NewStore(database)
+	now := time.Date(2026, 12, 9, 5, 30, 0, 0, time.UTC)
+	store.now = func() time.Time { return now }
+	if _, err := store.UpsertRoutine(ctx, Routine{
+		ChatID:             "fitness@g.us",
+		OwnerPersonID:      ownerID,
+		Name:               "Gym",
+		Weekday:            time.Tuesday,
+		LocalStartMinutes:  16 * 60,
+		Timezone:           "Asia/Kolkata",
+		PreparationMinutes: 30,
+		FollowupMinutes:    15,
+		DurationMinutes:    120,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRoutineSchedule(
+		ctx,
+		"fitness@g.us",
+		"Gym",
+		[]time.Weekday{time.Tuesday, time.Thursday},
+		18*60,
+	); err != nil {
+		t.Fatal(err)
+	}
+	routines, err := store.ListRoutines(ctx, "fitness@g.us")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := 0
+	for _, routine := range routines {
+		if routine.Active {
+			active++
+			if routine.LocalStartMinutes != 18*60 {
+				t.Fatalf("active start minutes = %d", routine.LocalStartMinutes)
+			}
+		}
+	}
+	if active != 2 {
+		t.Fatalf("active routines = %d, want 2: %#v", active, routines)
+	}
+	pauseUntil := now.Add(48 * time.Hour)
+	if changed, err := store.PauseRoutine(
+		ctx,
+		"fitness@g.us",
+		"Gym",
+		pauseUntil,
+	); err != nil || changed != 2 {
+		t.Fatalf("PauseRoutine() = %d, %v", changed, err)
+	}
+	date := time.Date(2026, 12, 10, 0, 0, 0, 0, time.FixedZone("IST", 19800))
+	start := time.Date(2026, 12, 10, 19, 0, 0, 0, date.Location())
+	if err := store.MoveOccurrence(
+		ctx,
+		"fitness@g.us",
+		"Gym",
+		date,
+		start,
+	); err != nil {
+		t.Fatal(err)
+	}
+	var scheduledAt int64
+	if err := database.QueryRow(`
+		SELECT scheduled_start_at
+		FROM accountability_occurrences
+		WHERE occurrence_date = '2026-12-10'
+	`).Scan(&scheduledAt); err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Unix(0, scheduledAt); !got.Equal(start.UTC()) {
+		t.Fatalf("moved start = %v, want %v", got, start.UTC())
+	}
+	if err := store.SkipOccurrence(
+		ctx,
+		"fitness@g.us",
+		"Gym",
+		date,
+	); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := database.QueryRow(`
+		SELECT status
+		FROM accountability_occurrences
+		WHERE occurrence_date = '2026-12-10'
+	`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "skipped" {
+		t.Fatalf("occurrence status = %q, want skipped", status)
+	}
+}
+
 func TestRoutineTransitionsFromPreparationToActualStartCompletion(t *testing.T) {
 	ctx := context.Background()
 	_, database, err := appdb.SetupDB(
@@ -146,6 +256,64 @@ func TestRoutineTransitionsFromPreparationToActualStartCompletion(t *testing.T) 
 	}
 	if actions := due(t, store, ctx, wantCompletion.Add(time.Hour)); len(actions) != 0 {
 		t.Fatalf("actions after completion = %#v", actions)
+	}
+}
+
+func TestPreparedRoutineStopsAfterThirdUnansweredPrompt(t *testing.T) {
+	ctx := context.Background()
+	_, database, err := appdb.SetupDB(
+		ctx,
+		filepath.Join(t.TempDir(), "notification-budget.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	ownerID := insertPerson(t, database, "yatin", "Yatin", "owner@s.whatsapp.net")
+	buddyID := insertPerson(t, database, "disha", "Disha", "buddy@s.whatsapp.net")
+	store := NewStore(database)
+	preparationAt := time.Date(2026, 11, 30, 2, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return preparationAt }
+	if _, err := store.UpsertRoutine(ctx, Routine{
+		ChatID:             "fitness@g.us",
+		OwnerPersonID:      ownerID,
+		BuddyPersonID:      sql.NullInt64{Int64: buddyID, Valid: true},
+		Name:               "Gym",
+		Weekday:            time.Monday,
+		LocalStartMinutes:  8 * 60,
+		Timezone:           "Asia/Kolkata",
+		PreparationMinutes: 30,
+		FollowupMinutes:    15,
+		DurationMinutes:    60,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	actions := due(t, store, ctx, preparationAt)
+	if len(actions) != 1 || actions[0].Phase != PhasePreparation {
+		t.Fatalf("preparation = %#v", actions)
+	}
+	if err := store.MarkDelivered(ctx, actions[0], "BUDGET-PREP", preparationAt); err != nil {
+		t.Fatal(err)
+	}
+	startAt := preparationAt.Add(30 * time.Minute)
+	actions = due(t, store, ctx, startAt)
+	if len(actions) != 1 || actions[0].Phase != PhaseStart ||
+		!actions[0].PreparationSent {
+		t.Fatalf("start = %#v", actions)
+	}
+	if err := store.MarkDelivered(ctx, actions[0], "BUDGET-START", startAt); err != nil {
+		t.Fatal(err)
+	}
+	followupAt := startAt.Add(15 * time.Minute)
+	actions = due(t, store, ctx, followupAt)
+	if len(actions) != 1 || actions[0].Phase != PhaseFollowup {
+		t.Fatalf("followup = %#v", actions)
+	}
+	if err := store.MarkDelivered(ctx, actions[0], "BUDGET-FOLLOWUP", followupAt); err != nil {
+		t.Fatal(err)
+	}
+	if actions = due(t, store, ctx, startAt.Add(30*time.Minute)); len(actions) != 0 {
+		t.Fatalf("fourth prompt exceeded budget: %#v", actions)
 	}
 }
 

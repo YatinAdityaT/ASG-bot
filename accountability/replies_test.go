@@ -122,6 +122,45 @@ func TestSnoozeReplyParserMovesOnlyCurrentOccurrence(t *testing.T) {
 	}
 }
 
+func TestBareSnoozeNumberMeansMinutes(t *testing.T) {
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	action, recognized := parseReplyAction("snooze 10", now)
+	if !recognized || action.Kind != "snooze" ||
+		!action.SnoozeUntil.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("parseReplyAction() = %#v, %v", action, recognized)
+	}
+}
+
+func TestOwnerCanFinishUsingAlreadyHandledStartPrompt(t *testing.T) {
+	store, ctx, action := testStartAction(t)
+	if err := store.MarkDelivered(ctx, action, "START-AND-DONE", action.DueAt); err != nil {
+		t.Fatal(err)
+	}
+	now := action.DueAt.Add(time.Minute)
+	sender := &replyTestSender{}
+	handler := NewReplyHandler(store, sender, func() time.Time { return now })
+	event := accountabilityReplyEvent(
+		t,
+		action.ChatID,
+		action.OwnerJID,
+		"",
+		"started",
+		"START-AND-DONE",
+	)
+	if handled, err := handler.HandleAccountabilityReply(ctx, event); err != nil || !handled {
+		t.Fatalf("started handled=%v err=%v", handled, err)
+	}
+	now = now.Add(20 * time.Minute)
+	event.Message.GetExtendedTextMessage().Text = stringPointer("done")
+	if handled, err := handler.HandleAccountabilityReply(ctx, event); err != nil || !handled {
+		t.Fatalf("done handled=%v err=%v", handled, err)
+	}
+	if got := sender.messages[len(sender.messages)-1].
+		GetExtendedTextMessage().GetText(); !strings.Contains(got, "Marked walk to office as done") {
+		t.Fatalf("done confirmation = %q", got)
+	}
+}
+
 func accountabilityReplyEvent(
 	t *testing.T,
 	chat, sender, senderAlt, text, quotedID string,

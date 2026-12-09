@@ -12,7 +12,7 @@ import (
 	appdb "whatsappBot/db"
 )
 
-func TestAccountabilitySchedulerRunsEachMissedStartPhaseOnce(t *testing.T) {
+func TestAccountabilitySchedulerCapsMissedStartPromptsAtThree(t *testing.T) {
 	ctx := context.Background()
 	_, database, err := appdb.SetupDB(
 		ctx, filepath.Join(t.TempDir(), "scheduler.db"),
@@ -59,15 +59,19 @@ func TestAccountabilitySchedulerRunsEachMissedStartPhaseOnce(t *testing.T) {
 		if err := sched.RunOnce(ctx, at); err != nil {
 			t.Fatalf("phase %d: %v", index, err)
 		}
-		if got, want := sender.count(), index+1; got != want {
+		want := index + 1
+		if want > 3 {
+			want = 3
+		}
+		if got := sender.count(); got != want {
 			t.Fatalf("after phase %d sent %d messages, want %d", index, got, want)
 		}
 	}
 	if err := sched.RunOnce(ctx, preparation.Add(61*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := sender.count(); got != 4 {
-		t.Fatalf("duplicate phase sent; message count = %d, want 4", got)
+	if got := sender.count(); got != 3 {
+		t.Fatalf("duplicate phase sent; message count = %d, want 3", got)
 	}
 }
 

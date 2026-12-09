@@ -16,7 +16,7 @@ import (
 )
 
 var snoozeReplyPattern = regexp.MustCompile(
-	`(?i)^snooze\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$`,
+	`(?i)^snooze\s+(\d+)(?:\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours))?$`,
 )
 
 type ReplyHandler struct {
