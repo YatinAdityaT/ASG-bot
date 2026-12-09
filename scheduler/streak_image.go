@@ -76,7 +76,11 @@ func (p *EngagementProvider) streakImageTask(
 	if len(members) == 0 {
 		return nil, nil
 	}
-	invitees, err := p.activeMembers(ctx, now, p.currentUsernames(ctx, roster))
+	excluded := p.currentUsernames(ctx, roster)
+	if err := p.addDNDUsernames(ctx, now, excluded); err != nil {
+		return nil, err
+	}
+	invitees, err := p.activeMembers(ctx, now, excluded)
 	if err != nil {
 		return nil, err
 	}

@@ -15,8 +15,9 @@ import (
 var (
 	botCommandPrefix    = regexp.MustCompile(`(?i)^bot(?:\s*[,:\-]\s*|\s+)(.+)$`)
 	botCommandOnly      = regexp.MustCompile(`(?i)^bot\s*[,:\-]?\s*$`)
+	dndCommand          = regexp.MustCompile(`(?i)^dnd(?:\s+.+)?$`)
 	safeBotAliasCommand = regexp.MustCompile(
-		`(?i)^/(?:ping|help|status|incall|tonelist|rlist)$|^/remind\s+.+$`,
+		`(?i)^/(?:ping|help|status|incall|tonelist|rlist)$|^/(?:remind|dnd)\s+.+$`,
 	)
 )
 
@@ -97,6 +98,9 @@ func normalizeCommandText(text string) (string, bool) {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "/") {
 		return text, true
+	}
+	if dndCommand.MatchString(text) {
+		return "/" + text, true
 	}
 	match := botCommandPrefix.FindStringSubmatch(text)
 	if len(match) != 2 {

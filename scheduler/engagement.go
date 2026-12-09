@@ -13,6 +13,7 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
+	"whatsappBot/accountability"
 	"whatsappBot/identity"
 	"whatsappBot/meetmonitor"
 	"whatsappBot/outbound"
@@ -45,6 +46,7 @@ type EngagementProvider struct {
 	database   *sql.DB
 	jobs       *outbound.Store
 	identities *identity.Store
+	dnd        *accountability.DNDStore
 	monitor    engagementMonitor
 	imageGroup string
 }
@@ -92,6 +94,7 @@ func NewEngagementProvider(
 		database:   database,
 		jobs:       jobs,
 		identities: identity.NewStore(database),
+		dnd:        accountability.NewDNDStore(database),
 		monitor:    monitor,
 	}
 	for _, option := range options {
@@ -212,7 +215,10 @@ func (p *EngagementProvider) loneSupportTask(
 	}
 
 	lonePerson, mapped := p.personForMeetName(ctx, participant.Name)
-	excluded := map[string]struct{}{}
+	excluded, err := p.dndUsernames(ctx, now)
+	if err != nil {
+		return nil, err
+	}
 	displayName := participant.Name
 	if mapped {
 		excluded[lonePerson.Username] = struct{}{}
@@ -292,6 +298,9 @@ func (p *EngagementProvider) invitationTask(
 	}
 
 	excluded := p.currentUsernames(ctx, roster)
+	if err := p.addDNDUsernames(ctx, now, excluded); err != nil {
+		return nil, err
+	}
 	members, err := p.activeMembers(ctx, now, excluded)
 	if err != nil {
 		return nil, err
@@ -416,6 +425,35 @@ func (p *EngagementProvider) currentUsernames(
 		}
 	}
 	return result
+}
+
+func (p *EngagementProvider) dndUsernames(
+	ctx context.Context,
+	now time.Time,
+) (map[string]struct{}, error) {
+	result := make(map[string]struct{})
+	if err := p.addDNDUsernames(ctx, now, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (p *EngagementProvider) addDNDUsernames(
+	ctx context.Context,
+	now time.Time,
+	result map[string]struct{},
+) error {
+	if p.imageGroup == "" {
+		return nil
+	}
+	entries, err := p.dnd.ListActive(ctx, p.imageGroup, now)
+	if err != nil {
+		return fmt.Errorf("load accountability DND: %w", err)
+	}
+	for _, entry := range entries {
+		result[strings.ToLower(entry.Person.Username)] = struct{}{}
+	}
+	return nil
 }
 
 func (p *EngagementProvider) personForMeetName(

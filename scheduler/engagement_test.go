@@ -13,6 +13,7 @@ import (
 	waProto "go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 
+	"whatsappBot/accountability"
 	appdb "whatsappBot/db"
 	"whatsappBot/identity"
 	"whatsappBot/meetmonitor"
@@ -383,6 +384,68 @@ func TestEngagementProviderSendsMWFStreakImageWithMentions(t *testing.T) {
 	}
 	if len(tasks) != 0 {
 		t.Fatalf("duplicate MWF image tasks = %#v", tasks)
+	}
+}
+
+func TestEngagementProviderKeepsDNDMemberInImageWithoutMentioningThem(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 5, 0, 0, time.FixedZone("IST", 19800))
+	database, jobs := engagementFixture(t, now)
+	addEngagementPerson(
+		t,
+		database,
+		"yatin",
+		"Yatin",
+		"916355442207@s.whatsapp.net",
+		"Yatin T",
+	)
+	person, err := identity.NewStore(database).Get(context.Background(), "yatin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const group = "123456789@g.us"
+	if err := accountability.NewDNDStore(database).Set(
+		context.Background(),
+		group,
+		person.ID,
+		now.Add(24*time.Hour),
+		"admin",
+	); err != nil {
+		t.Fatal(err)
+	}
+	fixture := &engagementMonitorFixture{
+		roster: meetmonitor.CallRoster{MonitorState: "online"},
+		spans: []meetmonitor.AttendanceSpan{
+			engagementDaySpan(now, 0, "yatin", "Yatin T"),
+			engagementDaySpan(now, -1, "yatin", "Yatin T"),
+		},
+	}
+	provider := NewEngagementProvider(
+		database,
+		jobs,
+		fixture,
+		WithStreakImageTarget(group),
+	)
+	tasks, err := provider.GetDueTasks(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("tasks = %#v, want streak image", tasks)
+	}
+	imageTask, ok := tasks[0].(*streakImageTask)
+	if !ok {
+		t.Fatalf("task type = %T, want *streakImageTask", tasks[0])
+	}
+	if len(imageTask.members) != 1 {
+		t.Fatalf("image members = %#v, want DND member retained", imageTask.members)
+	}
+	if len(imageTask.mentions) != 0 ||
+		strings.Contains(imageTask.caption, "@916355442207") {
+		t.Fatalf(
+			"DND member was pinged: mentions=%v caption=%q",
+			imageTask.mentions,
+			imageTask.caption,
+		)
 	}
 }
 

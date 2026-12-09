@@ -69,6 +69,19 @@ var createEngagementDeliveriesTable = `
 		delivered_at INTEGER NOT NULL
 	);`
 
+var createAccountabilityDNDTable = `
+	CREATE TABLE IF NOT EXISTS accountability_dnd (
+		chat_id TEXT NOT NULL,
+		person_id INTEGER NOT NULL,
+		until_at INTEGER NOT NULL,
+		set_by TEXT NOT NULL,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (chat_id, person_id),
+		FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_accountability_dnd_active
+		ON accountability_dnd(chat_id, until_at);`
+
 var createMeetMonitorStateTable = `
 	CREATE TABLE IF NOT EXISTS meet_monitor_state (
 		meeting_code TEXT PRIMARY KEY,
@@ -407,6 +420,10 @@ func SetupDB(ctx context.Context, path string) (*sqlstore.Container, *sql.DB, er
 	if err != nil {
 		database.Close()
 		return nil, nil, fmt.Errorf("create identity schema: %w", err)
+	}
+	if _, err = database.ExecContext(ctx, createAccountabilityDNDTable); err != nil {
+		database.Close()
+		return nil, nil, fmt.Errorf("create accountability DND schema: %w", err)
 	}
 	if _, err = database.ExecContext(ctx, createAttendanceLoginChallengesTable); err != nil {
 		database.Close()

@@ -11,6 +11,52 @@ import (
 	appdb "whatsappBot/db"
 )
 
+func TestDNDStoreSetsListsAndClearsQuietPeriod(t *testing.T) {
+	ctx := context.Background()
+	_, database, err := appdb.SetupDB(
+		ctx, filepath.Join(t.TempDir(), "dnd.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	personID := insertPerson(
+		t,
+		database,
+		"yatin",
+		"Yatin",
+		"916355442207@s.whatsapp.net",
+	)
+	now := time.Date(2026, 12, 9, 5, 30, 0, 0, time.UTC)
+	until := now.Add(3 * time.Hour)
+	store := NewDNDStore(database)
+	if err := store.Set(ctx, "accountability@g.us", personID, until, "admin"); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := store.ListActive(ctx, "accountability@g.us", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 ||
+		entries[0].Person.Username != "yatin" ||
+		!entries[0].Until.Equal(until) {
+		t.Fatalf("active DND entries = %#v", entries)
+	}
+	if entries, err = store.ListActive(ctx, "other@g.us", now); err != nil ||
+		len(entries) != 0 {
+		t.Fatalf("other-group DND entries = %#v, %v", entries, err)
+	}
+	if entries, err = store.ListActive(ctx, "accountability@g.us", until); err != nil ||
+		len(entries) != 0 {
+		t.Fatalf("expired DND entries = %#v, %v", entries, err)
+	}
+	cleared, err := store.Clear(ctx, "accountability@g.us", personID)
+	if err != nil || !cleared {
+		t.Fatalf("Clear() = %v, %v", cleared, err)
+	}
+}
+
 func TestRoutineTransitionsFromPreparationToActualStartCompletion(t *testing.T) {
 	ctx := context.Background()
 	_, database, err := appdb.SetupDB(

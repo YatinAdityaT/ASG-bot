@@ -54,6 +54,7 @@ type CommandManager struct {
 	meetMessenger  MeetMessenger
 	callProvider   CallProvider
 	toneCatalog    ToneCatalog
+	dndGroup       string
 	//logger *log.Logger
 	client    utils.MessageSender
 	shutdown  context.CancelFunc
@@ -90,6 +91,12 @@ func WithClock(now func() time.Time) ManagerOption {
 		if now != nil {
 			manager.now = now
 		}
+	}
+}
+
+func WithDNDGroup(group string) ManagerOption {
+	return func(manager *CommandManager) {
+		manager.dndGroup = group
 	}
 }
 
@@ -151,7 +158,7 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 			Name:           "/pingcall",
 			Description:    "Mentions this WhatsApp group and lists who is in the Google Meet call.",
 			Regex:          regexp.MustCompile(`^/pingcall$`),
-			Callback:       NoDB(cm.handlePingCall),
+			Callback:       cm.handlePingCall,
 			IsAdminCommand: false,
 		})
 	}
@@ -273,6 +280,16 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 		Callback:       NoDB(cm.handleAdminHelp),
 		IsAdminCommand: true,
 	})
+
+	if cm.dndGroup != "" {
+		cm.RegisterCommand(Command{
+			Name:           "/dnd",
+			Description:    "[Admin only] Temporarily suppresses accountability mentions for a person.",
+			Regex:          regexp.MustCompile(`^/dnd(?:\s+(.+))?$`),
+			Callback:       cm.handleDND,
+			IsAdminCommand: true,
+		})
+	}
 
 	cm.RegisterCommand(Command{
 		Name:           "/map",

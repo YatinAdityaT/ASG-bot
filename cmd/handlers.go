@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"whatsappBot/accountability"
 	"whatsappBot/identity"
 	"whatsappBot/meetmonitor"
 	"whatsappBot/utils"
@@ -489,11 +490,13 @@ type groupInfoProvider interface {
 }
 
 func (cm *CommandManager) handlePingCall(
+	db *sql.DB,
 	ctx context.Context,
 	client utils.MessageSender,
-	info types.MessageInfo,
+	commandCtx CommandContext,
 	_ []string,
 ) error {
+	info := commandCtx.Info
 	roster, err := cm.callProvider.CallRoster(ctx)
 	if err != nil {
 		return fmt.Errorf("get Meet call roster: %w", err)
@@ -537,10 +540,32 @@ func (cm *CommandManager) handlePingCall(
 		return fmt.Errorf("get WhatsApp group info: %w", err)
 	}
 
+	quietUsers := make(map[string]struct{})
+	if db != nil && cm.dndGroup != "" &&
+		info.Chat.ToNonAD().String() == cm.dndGroup {
+		entries, listErr := accountability.NewDNDStore(db).
+			ListActive(ctx, cm.dndGroup, cm.now())
+		if listErr != nil {
+			return listErr
+		}
+		for _, entry := range entries {
+			jid, parseErr := types.ParseJID(entry.Person.WhatsAppJID)
+			if parseErr == nil {
+				quietUsers[jid.User] = struct{}{}
+			}
+		}
+	}
+
 	mentioned := make([]string, 0, len(group.Participants))
 	labels := make([]string, 0, len(group.Participants))
 	seen := make(map[string]struct{}, len(group.Participants))
 	for _, participant := range group.Participants {
+		if _, quiet := quietUsers[participant.JID.User]; quiet {
+			continue
+		}
+		if _, quiet := quietUsers[participant.PhoneNumber.User]; quiet {
+			continue
+		}
 		mentionJID := participant.JID
 		if mentionJID.User == "" {
 			mentionJID = participant.PhoneNumber

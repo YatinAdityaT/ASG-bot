@@ -367,6 +367,12 @@ func runWithDependencies(ctx context.Context, cfg config.Config, deps runtimeDep
 	if catalog, ok := toneManager.(cmd.ToneCatalog); ok {
 		commandOptions = append(commandOptions, cmd.WithToneCatalog(catalog))
 	}
+	if cfg.AccountabilityGroup != "" {
+		commandOptions = append(
+			commandOptions,
+			cmd.WithDNDGroup(cfg.AccountabilityGroup),
+		)
+	}
 	if monitorService != nil {
 		commandOptions = append(
 			commandOptions,

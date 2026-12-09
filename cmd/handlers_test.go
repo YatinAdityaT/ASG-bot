@@ -104,6 +104,76 @@ func openTestDB(t *testing.T) *sql.DB {
 	return conn
 }
 
+func TestDNDCommandSuppressesMappedPersonUntilEndOfDate(t *testing.T) {
+	conn := openTestDB(t)
+	ctx := context.Background()
+	if _, err := identity.NewStore(conn).Add(
+		ctx,
+		"aditi",
+		"Aditi Sharma",
+		"919920910212@s.whatsapp.net",
+		"Aditi",
+	); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 11, 0, 0, 0, dndLocation)
+	sender := &fakeSender{}
+	manager := NewCommandManager(
+		sender,
+		[]string{"456"},
+		nil,
+		WithDNDGroup("123@g.us"),
+		WithClock(func() time.Time { return now }),
+	)
+
+	handled, err := manager.RouteMessageHandled(
+		conn,
+		ctx,
+		messageEvent("dnd Aditi tomorrow"),
+	)
+	if err != nil || !handled {
+		t.Fatalf("RouteMessageHandled() = %v, %v", handled, err)
+	}
+	var untilAt int64
+	if err := conn.QueryRow(`
+		SELECT until_at
+		FROM accountability_dnd
+	`).Scan(&untilAt); err != nil {
+		t.Fatal(err)
+	}
+	want := endOfDNDDate(now.AddDate(0, 0, 1)).UTC()
+	if got := time.Unix(0, untilAt).UTC(); !got.Equal(want) {
+		t.Fatalf("DND until = %v, want %v", got, want)
+	}
+	if got := sentText(t, sender); !strings.Contains(got, "DND enabled for Aditi Sharma") ||
+		!strings.Contains(got, "Accountability pings will skip them") {
+		t.Fatalf("DND reply = %q", got)
+	}
+}
+
+func TestDNDCommandRejectsNonAdmin(t *testing.T) {
+	conn := openTestDB(t)
+	sender := &fakeSender{}
+	manager := NewCommandManager(
+		sender,
+		nil,
+		nil,
+		WithDNDGroup("123@g.us"),
+	)
+
+	handled, err := manager.RouteMessageHandled(
+		conn,
+		context.Background(),
+		messageEvent("dnd yatin 6pm"),
+	)
+	if err != nil || !handled {
+		t.Fatalf("RouteMessageHandled() = %v, %v", handled, err)
+	}
+	if got := sentText(t, sender); !strings.Contains(got, "permission") {
+		t.Fatalf("non-admin DND reply = %q", got)
+	}
+}
+
 func TestIdentityMapAdminAddsMentionedMember(t *testing.T) {
 	conn := openTestDB(t)
 	sender := &fakeSender{}
