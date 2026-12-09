@@ -195,11 +195,13 @@ try {
     $destinationTunnel = Join-Path $privateRoot "attendance-tunnel.token"
 
     $existing = @(
-        $destinationDB,
-        $destinationConfig,
-        $destinationCalendar,
-        $destinationTunnel
-    ) | Where-Object { Test-Path -LiteralPath $_ }
+        @(
+            $destinationDB,
+            $destinationConfig,
+            $destinationCalendar,
+            $destinationTunnel
+        ) | Where-Object { Test-Path -LiteralPath $_ }
+    )
     if ($existing.Count -gt 0 -and -not $Force) {
         throw (
             "Existing runtime data would be replaced. Re-run with -Force " +
