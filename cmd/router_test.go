@@ -451,6 +451,20 @@ func messageEvent(text string) *events.Message {
 	}
 }
 
+func directMessageEvent(text, sender string) *events.Message {
+	jid := types.NewJID(sender, types.DefaultUserServer)
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Chat:   jid,
+				Sender: jid,
+			},
+			ID: "direct-message-id",
+		},
+		Message: &waProto.Message{Conversation: &text},
+	}
+}
+
 func sentText(t *testing.T, sender *fakeSender) string {
 	t.Helper()
 	if len(sender.messages) != 1 {

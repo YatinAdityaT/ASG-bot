@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"whatsappBot/accountability"
+	"whatsappBot/identity"
 	"whatsappBot/utils"
+
+	"go.mau.fi/whatsmeow/types"
 )
 
 const routineUsage = "Routine commands:\n" +
@@ -50,7 +53,46 @@ func (cm *CommandManager) handleRoutine(
 		argument = strings.TrimSpace(args[0])
 	}
 	store := accountability.NewStore(db)
-	routines, err := store.ListRoutines(ctx, commandCtx.Info.Chat.String())
+	targetChatID := commandCtx.Info.Chat.String()
+	var ownerPersonID int64
+	if commandCtx.Info.Chat.Server != types.GroupServer {
+		person, resolveErr := routineCommandPerson(
+			ctx, identity.NewStore(db), commandCtx,
+		)
+		if errors.Is(resolveErr, identity.ErrNotFound) {
+			return reply(
+				"I couldn't find your identity mapping, so I can't find your routines.",
+			)
+		}
+		if resolveErr != nil {
+			return resolveErr
+		}
+		chats, resolveErr := store.RoutineChatsForOwner(ctx, person.ID)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		if len(chats) == 0 {
+			return reply("You don't have any routines yet.")
+		}
+		if len(chats) > 1 {
+			return reply(
+				"Your routines are in more than one group. " +
+					"Run this command in the group you want to change.",
+			)
+		}
+		targetChatID = chats[0]
+		ownerPersonID = person.ID
+	}
+
+	var routines []accountability.RoutineSchedule
+	var err error
+	if ownerPersonID != 0 {
+		routines, err = store.ListRoutinesForOwner(
+			ctx, targetChatID, ownerPersonID,
+		)
+	} else {
+		routines, err = store.ListRoutines(ctx, targetChatID)
+	}
 	if err != nil {
 		return err
 	}
@@ -74,14 +116,19 @@ func (cm *CommandManager) handleRoutine(
 		if parseErr != nil {
 			return reply("I couldn't understand the new date and time.\n" + routineUsage)
 		}
-		if err := store.MoveOccurrence(
-			ctx,
-			commandCtx.Info.Chat.String(),
-			name,
-			start.In(routineLocation),
-			start,
-		); err != nil {
-			return err
+		var moveErr error
+		if ownerPersonID != 0 {
+			moveErr = store.MoveOccurrenceForOwner(
+				ctx, targetChatID, name, start.In(routineLocation),
+				start, ownerPersonID,
+			)
+		} else {
+			moveErr = store.MoveOccurrence(
+				ctx, targetChatID, name, start.In(routineLocation), start,
+			)
+		}
+		if moveErr != nil {
+			return moveErr
 		}
 		return reply(fmt.Sprintf(
 			"Moved %s to %s IST.",
@@ -105,14 +152,18 @@ func (cm *CommandManager) handleRoutine(
 		}
 		minutes := clock.In(routineLocation).Hour()*60 +
 			clock.In(routineLocation).Minute()
-		if err := store.SetRoutineSchedule(
-			ctx,
-			commandCtx.Info.Chat.String(),
-			name,
-			weekdays,
-			minutes,
-		); err != nil {
-			return err
+		var setErr error
+		if ownerPersonID != 0 {
+			setErr = store.SetRoutineScheduleForOwner(
+				ctx, targetChatID, name, weekdays, minutes, ownerPersonID,
+			)
+		} else {
+			setErr = store.SetRoutineSchedule(
+				ctx, targetChatID, name, weekdays, minutes,
+			)
+		}
+		if setErr != nil {
+			return setErr
 		}
 		return reply(fmt.Sprintf(
 			"Updated %s to %s at %s IST.",
@@ -130,12 +181,17 @@ func (cm *CommandManager) handleRoutine(
 		if parseErr != nil {
 			return reply("I couldn't understand when the pause should end.\n" + routineUsage)
 		}
-		changed, pauseErr := store.PauseRoutine(
-			ctx,
-			commandCtx.Info.Chat.String(),
-			name,
-			until,
-		)
+		var changed int64
+		var pauseErr error
+		if ownerPersonID != 0 {
+			changed, pauseErr = store.PauseRoutineForOwner(
+				ctx, targetChatID, name, until, ownerPersonID,
+			)
+		} else {
+			changed, pauseErr = store.PauseRoutine(
+				ctx, targetChatID, name, until,
+			)
+		}
 		if pauseErr != nil {
 			return pauseErr
 		}
@@ -152,13 +208,18 @@ func (cm *CommandManager) handleRoutine(
 		if parseErr != nil {
 			return reply("Use today or tomorrow for a one-off skip.\n" + routineUsage)
 		}
-		if err := store.SkipOccurrence(
-			ctx,
-			commandCtx.Info.Chat.String(),
-			name,
-			date,
-		); err != nil {
-			return err
+		var skipErr error
+		if ownerPersonID != 0 {
+			skipErr = store.SkipOccurrenceForOwner(
+				ctx, targetChatID, name, date, ownerPersonID,
+			)
+		} else {
+			skipErr = store.SkipOccurrence(
+				ctx, targetChatID, name, date,
+			)
+		}
+		if skipErr != nil {
+			return skipErr
 		}
 		return reply(fmt.Sprintf(
 			"Skipped %s for %s.",
@@ -168,6 +229,37 @@ func (cm *CommandManager) handleRoutine(
 	default:
 		return reply(routineUsage)
 	}
+}
+
+func routineCommandPerson(
+	ctx context.Context,
+	store *identity.Store,
+	commandCtx CommandContext,
+) (identity.Person, error) {
+	candidates := []types.JID{
+		commandCtx.SenderIdentity.ToNonAD(),
+		commandCtx.Info.Sender.ToNonAD(),
+		commandCtx.Info.SenderAlt.ToNonAD(),
+	}
+	seen := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.User == "" {
+			continue
+		}
+		jid := candidate.String()
+		if _, ok := seen[jid]; ok {
+			continue
+		}
+		seen[jid] = struct{}{}
+		person, err := store.GetByWhatsAppJID(ctx, jid)
+		if err == nil {
+			return person, nil
+		}
+		if !errors.Is(err, identity.ErrNotFound) {
+			return identity.Person{}, err
+		}
+	}
+	return identity.Person{}, identity.ErrNotFound
 }
 
 func formatRoutineList(

@@ -155,6 +155,22 @@ func (s *Store) ListRoutines(
 	ctx context.Context,
 	chatID string,
 ) ([]RoutineSchedule, error) {
+	return s.listRoutines(ctx, chatID, 0)
+}
+
+func (s *Store) ListRoutinesForOwner(
+	ctx context.Context,
+	chatID string,
+	ownerPersonID int64,
+) ([]RoutineSchedule, error) {
+	return s.listRoutines(ctx, chatID, ownerPersonID)
+}
+
+func (s *Store) listRoutines(
+	ctx context.Context,
+	chatID string,
+	ownerPersonID int64,
+) ([]RoutineSchedule, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.id, r.chat_id, r.owner_person_id, r.buddy_person_id,
 			r.name, r.weekday, r.local_start_minutes, r.timezone,
@@ -165,8 +181,9 @@ func (s *Store) ListRoutines(
 		JOIN people AS owner ON owner.id = r.owner_person_id
 		LEFT JOIN people AS buddy ON buddy.id = r.buddy_person_id
 		WHERE r.chat_id = ?
+			AND (? = 0 OR r.owner_person_id = ?)
 		ORDER BY r.name COLLATE NOCASE, r.weekday, r.local_start_minutes
-	`, strings.TrimSpace(chatID))
+	`, strings.TrimSpace(chatID), ownerPersonID, ownerPersonID)
 	if err != nil {
 		return nil, fmt.Errorf("list accountability routines: %w", err)
 	}
@@ -206,11 +223,70 @@ func (s *Store) ListRoutines(
 	return routines, rows.Err()
 }
 
+func (s *Store) RoutineChatsForOwner(
+	ctx context.Context,
+	ownerPersonID int64,
+) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT chat_id
+		FROM accountability_routines
+		WHERE owner_person_id = ? AND active = 1
+		ORDER BY chat_id
+	`, ownerPersonID)
+	if err != nil {
+		return nil, fmt.Errorf("list owner's routine chats: %w", err)
+	}
+	defer rows.Close()
+	result := make([]string, 0)
+	for rows.Next() {
+		var chatID string
+		if err := rows.Scan(&chatID); err != nil {
+			return nil, err
+		}
+		result = append(result, chatID)
+	}
+	return result, rows.Err()
+}
+
 func (s *Store) SetRoutineSchedule(
 	ctx context.Context,
 	chatID, name string,
 	weekdays []time.Weekday,
 	localStartMinutes int,
+) error {
+	return s.setRoutineSchedule(
+		ctx,
+		chatID,
+		name,
+		weekdays,
+		localStartMinutes,
+		0,
+	)
+}
+
+func (s *Store) SetRoutineScheduleForOwner(
+	ctx context.Context,
+	chatID, name string,
+	weekdays []time.Weekday,
+	localStartMinutes int,
+	ownerPersonID int64,
+) error {
+	return s.setRoutineSchedule(
+		ctx,
+		chatID,
+		name,
+		weekdays,
+		localStartMinutes,
+		ownerPersonID,
+	)
+}
+
+func (s *Store) setRoutineSchedule(
+	ctx context.Context,
+	chatID, name string,
+	weekdays []time.Weekday,
+	localStartMinutes int,
+	ownerPersonID int64,
 ) error {
 	if len(weekdays) == 0 ||
 		localStartMinutes < 0 ||
@@ -232,9 +308,10 @@ func (s *Store) SetRoutineSchedule(
 			followup_minutes, duration_minutes
 		FROM accountability_routines
 		WHERE chat_id = ? AND name = ? COLLATE NOCASE
+			AND (? = 0 OR owner_person_id = ?)
 		ORDER BY active DESC, id
 		LIMIT 1
-	`, chatID, name).Scan(
+	`, chatID, name, ownerPersonID, ownerPersonID).Scan(
 		&template.ID,
 		&template.ChatID,
 		&template.OwnerPersonID,
@@ -255,7 +332,8 @@ func (s *Store) SetRoutineSchedule(
 		UPDATE accountability_routines
 		SET active = 0, updated_at = ?
 		WHERE chat_id = ? AND name = ? COLLATE NOCASE
-	`, stamp, chatID, name); err != nil {
+			AND (? = 0 OR owner_person_id = ?)
+	`, stamp, chatID, name, ownerPersonID, ownerPersonID); err != nil {
 		return fmt.Errorf("deactivate prior routine schedule: %w", err)
 	}
 	for _, weekday := range weekdays {
@@ -265,9 +343,11 @@ func (s *Store) SetRoutineSchedule(
 			FROM accountability_routines
 			WHERE chat_id = ? AND name = ? COLLATE NOCASE
 				AND weekday = ? AND local_start_minutes = ?
+				AND (? = 0 OR owner_person_id = ?)
 			ORDER BY id
 			LIMIT 1
-		`, chatID, name, int(weekday), localStartMinutes).Scan(&id)
+		`, chatID, name, int(weekday), localStartMinutes,
+			ownerPersonID, ownerPersonID).Scan(&id)
 		switch {
 		case err == nil:
 			_, err = tx.ExecContext(ctx, `
@@ -301,6 +381,24 @@ func (s *Store) PauseRoutine(
 	chatID, name string,
 	until time.Time,
 ) (int64, error) {
+	return s.pauseRoutine(ctx, chatID, name, until, 0)
+}
+
+func (s *Store) PauseRoutineForOwner(
+	ctx context.Context,
+	chatID, name string,
+	until time.Time,
+	ownerPersonID int64,
+) (int64, error) {
+	return s.pauseRoutine(ctx, chatID, name, until, ownerPersonID)
+}
+
+func (s *Store) pauseRoutine(
+	ctx context.Context,
+	chatID, name string,
+	until time.Time,
+	ownerPersonID int64,
+) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -311,8 +409,10 @@ func (s *Store) PauseRoutine(
 		UPDATE accountability_routines
 		SET paused_until = ?, updated_at = ?
 		WHERE chat_id = ? AND name = ? COLLATE NOCASE AND active = 1
+			AND (? = 0 OR owner_person_id = ?)
 	`, until.UTC().UnixNano(), stamp,
-		strings.TrimSpace(chatID), strings.TrimSpace(name))
+		strings.TrimSpace(chatID), strings.TrimSpace(name),
+		ownerPersonID, ownerPersonID)
 	if err != nil {
 		return 0, fmt.Errorf("pause accountability routine: %w", err)
 	}
@@ -334,9 +434,11 @@ func (s *Store) PauseRoutine(
 				SELECT id
 				FROM accountability_routines
 				WHERE chat_id = ? AND name = ? COLLATE NOCASE
+					AND (? = 0 OR owner_person_id = ?)
 			)
 	`, stamp, stamp, until.UTC().UnixNano(),
-		strings.TrimSpace(chatID), strings.TrimSpace(name)); err != nil {
+		strings.TrimSpace(chatID), strings.TrimSpace(name),
+		ownerPersonID, ownerPersonID); err != nil {
 		return 0, fmt.Errorf("skip paused routine occurrences: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -351,7 +453,19 @@ func (s *Store) MoveOccurrence(
 	date time.Time,
 	start time.Time,
 ) error {
-	return s.overrideOccurrence(ctx, chatID, name, date, start, false)
+	return s.overrideOccurrence(ctx, chatID, name, date, start, false, 0)
+}
+
+func (s *Store) MoveOccurrenceForOwner(
+	ctx context.Context,
+	chatID, name string,
+	date time.Time,
+	start time.Time,
+	ownerPersonID int64,
+) error {
+	return s.overrideOccurrence(
+		ctx, chatID, name, date, start, false, ownerPersonID,
+	)
 }
 
 func (s *Store) SkipOccurrence(
@@ -359,7 +473,20 @@ func (s *Store) SkipOccurrence(
 	chatID, name string,
 	date time.Time,
 ) error {
-	return s.overrideOccurrence(ctx, chatID, name, date, time.Time{}, true)
+	return s.overrideOccurrence(
+		ctx, chatID, name, date, time.Time{}, true, 0,
+	)
+}
+
+func (s *Store) SkipOccurrenceForOwner(
+	ctx context.Context,
+	chatID, name string,
+	date time.Time,
+	ownerPersonID int64,
+) error {
+	return s.overrideOccurrence(
+		ctx, chatID, name, date, time.Time{}, true, ownerPersonID,
+	)
 }
 
 func (s *Store) overrideOccurrence(
@@ -367,6 +494,7 @@ func (s *Store) overrideOccurrence(
 	chatID, name string,
 	date, start time.Time,
 	skip bool,
+	ownerPersonID int64,
 ) error {
 	chatID = strings.TrimSpace(chatID)
 	name = strings.TrimSpace(name)
@@ -380,9 +508,11 @@ func (s *Store) overrideOccurrence(
 		SELECT id, preparation_minutes
 		FROM accountability_routines
 		WHERE chat_id = ? AND name = ? COLLATE NOCASE
+			AND (? = 0 OR owner_person_id = ?)
 		ORDER BY (weekday = ?) DESC, active DESC, id
 		LIMIT 1
-	`, chatID, name, int(date.In(location).Weekday())).Scan(
+	`, chatID, name, ownerPersonID, ownerPersonID,
+		int(date.In(location).Weekday())).Scan(
 		&routineID,
 		&prepMinute,
 	)

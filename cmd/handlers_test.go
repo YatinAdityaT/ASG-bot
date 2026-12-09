@@ -236,6 +236,117 @@ func TestRoutineCommandsListAndUpdateWeeklySchedule(t *testing.T) {
 	}
 }
 
+func TestRoutineCommandsInDMOnlyChangeSendersRoutines(t *testing.T) {
+	conn := openTestDB(t)
+	ctx := context.Background()
+	identities := identity.NewStore(conn)
+	yatin, err := identities.Add(
+		ctx,
+		"yatin",
+		"Yatin",
+		"916355442207@s.whatsapp.net",
+		"Yatin T",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disha, err := identities.Add(
+		ctx,
+		"disha",
+		"Disha",
+		"919999999999@s.whatsapp.net",
+		"Disha",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	routines := accountability.NewStore(conn)
+	for _, routine := range []accountability.Routine{
+		{
+			ChatID:            "fitness@g.us",
+			OwnerPersonID:     yatin.ID,
+			Name:              "Gym",
+			Weekday:           time.Tuesday,
+			LocalStartMinutes: 16 * 60,
+			Timezone:          "Asia/Kolkata",
+			DurationMinutes:   120,
+		},
+		{
+			ChatID:            "fitness@g.us",
+			OwnerPersonID:     disha.ID,
+			Name:              "Gym",
+			Weekday:           time.Sunday,
+			LocalStartMinutes: 7 * 60,
+			Timezone:          "Asia/Kolkata",
+			DurationMinutes:   120,
+		},
+	} {
+		if _, err := routines.UpsertRoutine(ctx, routine); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sender := &fakeSender{}
+	manager := NewCommandManager(sender, []string{"916355442207"}, nil)
+	if err := manager.RouteMessage(
+		conn,
+		ctx,
+		directMessageEvent(
+			"/routine set Gym Tue Thu 6pm",
+			"916355442207",
+		),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	yatinRoutines, err := routines.ListRoutinesForOwner(
+		ctx, "fitness@g.us", yatin.ID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeYatin := make(map[time.Weekday]int)
+	for _, routine := range yatinRoutines {
+		if routine.Active {
+			activeYatin[routine.Weekday] = routine.LocalStartMinutes
+		}
+	}
+	if len(activeYatin) != 2 ||
+		activeYatin[time.Tuesday] != 18*60 ||
+		activeYatin[time.Thursday] != 18*60 {
+		t.Fatalf("Yatin active routines = %#v", activeYatin)
+	}
+
+	dishaRoutines, err := routines.ListRoutinesForOwner(
+		ctx, "fitness@g.us", disha.ID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dishaRoutines) != 1 ||
+		!dishaRoutines[0].Active ||
+		dishaRoutines[0].Weekday != time.Sunday ||
+		dishaRoutines[0].LocalStartMinutes != 7*60 {
+		t.Fatalf("Disha routines changed: %#v", dishaRoutines)
+	}
+
+	sender.messages = nil
+	if err := manager.RouteMessage(
+		conn,
+		ctx,
+		directMessageEvent("/routine list", "916355442207"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	got := sentText(t, sender)
+	if !strings.Contains(got, "Gym — Tue/Thu at 6:00 PM") ||
+		strings.Contains(got, "Sun") ||
+		strings.Contains(got, "7:00 AM") {
+		t.Fatalf("DM routine list = %q", got)
+	}
+}
+
 func TestIdentityMapAdminAddsMentionedMember(t *testing.T) {
 	conn := openTestDB(t)
 	sender := &fakeSender{}
