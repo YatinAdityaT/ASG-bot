@@ -599,8 +599,19 @@ powershell -ExecutionPolicy Bypass -File `
 
 Load the Meet Monitor from
 `%LOCALAPPDATA%\ASGBotDeploy\meet-monitor`, sign in to Google Meet, and update
-`apiAllowedOrigins` in the imported config if the extension ID changed. Then
-perform the single coordinated cutover:
+`apiAllowedOrigins` in the imported config if the extension ID changed. After
+sign-in, install its persistent Chrome task using the signed-in profile
+directory shown on `chrome://version`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File `
+  "$env:LOCALAPPDATA\ASGBotDeploy\scripts\deploy\install-meet-monitor-windows.ps1" `
+  -ProfileDirectory "Profile 7"
+```
+
+The task starts Meet Monitor at login, allows it to run on battery, and
+restarts Chrome after a failed exit. Then perform the single coordinated
+cutover:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File `

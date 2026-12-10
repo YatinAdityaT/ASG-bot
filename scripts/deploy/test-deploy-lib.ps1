@@ -73,4 +73,24 @@ Assert-Equal `
     $true `
     "windowless tray update action"
 
+$meetInstallerSource = Get-Content `
+    -LiteralPath (Join-Path $PSScriptRoot "install-meet-monitor-windows.ps1") `
+    -Raw
+Assert-Equal `
+    ($meetInstallerSource -match 'New-ScheduledTaskTrigger -AtLogOn') `
+    $true `
+    "Meet Monitor starts at logon"
+Assert-Equal `
+    ($meetInstallerSource -match '-RestartCount 999') `
+    $true `
+    "Meet Monitor task restarts after failure"
+Assert-Equal `
+    ($meetInstallerSource -match '--load-extension=') `
+    $true `
+    "Meet Monitor task loads managed extension"
+Assert-Equal `
+    ($meetInstallerSource -match '--enable-logging|--v=1') `
+    $false `
+    "Meet Monitor task avoids unbounded verbose diagnostics"
+
 Write-Output "deploy-lib tests passed"
