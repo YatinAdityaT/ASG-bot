@@ -43,8 +43,27 @@
   async function join(document, options = {}) {
     const wait = options.wait || defaultWait;
     const attempts = options.attempts || 60;
+    const handledSteps = new Set();
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (isInCall(document)) return true;
+      const permission = namedButton(document, [
+        'Allow microphone and camera',
+        'Continue without microphone and camera'
+      ]);
+      if (permission) {
+        const key = String(
+          permission.innerText ||
+          permission.textContent ||
+          permission.getAttribute?.('aria-label') ||
+          ''
+        ).trim().toLowerCase();
+        if (!permission.disabled && !handledSteps.has(key)) {
+          handledSteps.add(key);
+          permission.click();
+        }
+        await wait(500);
+        continue;
+      }
       const button = namedButton(document, ['Rejoin', 'Join now']);
       if (button && !button.disabled) button.click();
       await wait(500);

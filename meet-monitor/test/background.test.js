@@ -721,6 +721,34 @@ test('monitor controls require a trusted extension view and clear history', asyn
   ));
 });
 
+test('the daily schedule keeps only one tab for the primary meeting', async () => {
+  const harness = await createHarness([], null, {
+    tabs: {
+      7: { id: 7, url: 'https://meet.google.com/jpy-ymgz-tdo' },
+      8: { id: 8, url: 'https://meet.google.com/jpy-ymgz-tdo' },
+      9: { id: 9, url: 'https://example.com/' }
+    },
+    syncData: {
+      meetScheduleEnabled: true,
+      meetQuietStart: '00:00',
+      meetQuietEnd: '00:00'
+    }
+  });
+
+  await waitFor(() => harness.tabRemovals.length === 1);
+
+  assert.deepEqual(harness.tabRemovals, [8]);
+  assert.deepEqual(
+    harness.commandTabMessages.filter(entry =>
+      entry.message.kind === 'setScheduledPresence'
+    ),
+    [{
+      tabId: 7,
+      message: { kind: 'setScheduledPresence', present: true }
+    }]
+  );
+});
+
 test('side panel is scoped to allowed tabs while the toolbar popup stays available', async () => {
   const harness = await createHarness([202], null, {
     tabs: {
@@ -992,6 +1020,7 @@ async function createHarness(fetchStatuses, fetchOverride, initial = {}) {
   const actionEnabled = [];
   const actionDisabled = [];
   const tabReloads = [];
+  const tabRemovals = [];
   let runtimeReloads = 0;
   let uuid = 0;
 
@@ -1137,6 +1166,10 @@ async function createHarness(fetchStatuses, fetchOverride, initial = {}) {
         },
         async reload(tabId) {
           tabReloads.push(tabId);
+        },
+        async remove(tabId) {
+          tabRemovals.push(tabId);
+          delete tabs[tabId];
         }
       },
       sidePanel: {
@@ -1180,6 +1213,7 @@ async function createHarness(fetchStatuses, fetchOverride, initial = {}) {
     actionEnabled,
     actionDisabled,
     tabReloads,
+    tabRemovals,
     runtimeReloads: () => runtimeReloads,
     syncData,
     alarmCreates,

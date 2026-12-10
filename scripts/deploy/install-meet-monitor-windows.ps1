@@ -67,6 +67,7 @@ $arguments = @(
     "--disable-backgrounding-occluded-windows"
     "--disable-renderer-backgrounding"
     "--disable-background-timer-throttling"
+    "--use-fake-ui-for-media-stream"
     "--autoplay-policy=no-user-gesture-required"
     "https://meet.google.com/$MeetingCode"
 ) -join " "

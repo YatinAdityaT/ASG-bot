@@ -95,7 +95,7 @@ chrome.tabs.onUpdated?.addListener((tabId, change, tab) => {
   }
   if (change.status === 'complete') {
     ensureMonitorContentScript(tabId, tab?.url)
-      .then(() => reconcileMeetScheduleForTab(tabId, tab?.url))
+      .then(() => reconcileMeetSchedule())
       .catch(() => {});
   }
 });
@@ -403,9 +403,21 @@ async function reconcileMeetSchedule() {
     });
     return true;
   }
-  await Promise.all(matching.map(tab =>
-    reconcileMeetScheduleForTab(tab.id, tab.url)
-  ));
+  if (schedule.quiet) {
+    await Promise.all(matching.map(tab =>
+      reconcileMeetScheduleForTab(tab.id, tab.url)
+    ));
+    return matching.length > 0;
+  }
+  const [primary, ...duplicates] = matching.sort((left, right) =>
+    left.id - right.id
+  );
+  if (duplicates.length && chrome.tabs.remove) {
+    await Promise.all(duplicates.map(tab => chrome.tabs.remove(tab.id)));
+  }
+  if (primary) {
+    await reconcileMeetScheduleForTab(primary.id, primary.url);
+  }
   return matching.length > 0;
 }
 

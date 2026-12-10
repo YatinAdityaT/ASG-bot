@@ -38,6 +38,37 @@ test('rejoins and waits until the call is active', async () => {
   assert.equal(clicks, 1);
 });
 
+test('accepts the media permission step before joining', async () => {
+  let joined = false;
+  const clicks = [];
+  const options = { inCall: () => joined, buttons: [] };
+  const allow = button('Allow microphone and camera', () => {
+    clicks.push('allow');
+    options.buttons = [join];
+  });
+  const join = button('Join now', () => {
+    clicks.push('join');
+    joined = true;
+  });
+  options.buttons = [allow, join];
+  const document = fakeDocument(options);
+
+  assert.equal(await call.join(document, {
+    attempts: 3,
+    wait: async () => {}
+  }), true);
+  assert.deepEqual(clicks, ['allow', 'join']);
+});
+
+function button(innerText, click) {
+  return {
+    innerText,
+    disabled: false,
+    getAttribute() { return ''; },
+    click
+  };
+}
+
 function fakeDocument(options = {}) {
   return {
     querySelector(selector) {

@@ -89,6 +89,10 @@ Assert-Equal `
     $true `
     "Meet Monitor task loads managed extension"
 Assert-Equal `
+    ($meetInstallerSource -match '--use-fake-ui-for-media-stream') `
+    $true `
+    "Meet Monitor task can clear the media permission prompt"
+Assert-Equal `
     ($meetInstallerSource -match '--enable-logging|--v=1') `
     $false `
     "Meet Monitor task avoids unbounded verbose diagnostics"
