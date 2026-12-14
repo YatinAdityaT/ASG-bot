@@ -610,8 +610,11 @@ powershell -ExecutionPolicy Bypass -File `
 ```
 
 The task starts Meet Monitor at login, allows it to run on battery, and
-restarts Chrome after a failed exit. Then perform the single coordinated
-cutover:
+restarts Chrome after a failed exit. It uses synthetic media devices, and the
+extension confirms that both camera and microphone are off before joining.
+The Windows auto-deployer also watches monitor health every minute; after
+three continuous minutes offline it restarts the monitor, with a ten-minute
+cooldown to prevent restart loops. Then perform the single coordinated cutover:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File `

@@ -38,6 +38,30 @@ function Get-DesiredRuntimeMode {
     return "inactive"
 }
 
+function Get-MeetMonitorRecoveryDecision {
+    param(
+        [Parameter(Mandatory = $true)][DateTime]$Now,
+        [AllowNull()][Nullable[DateTime]]$OfflineSince,
+        [AllowNull()][Nullable[DateTime]]$LastRestart,
+        [TimeSpan]$Grace = ([TimeSpan]::FromMinutes(3)),
+        [TimeSpan]$Cooldown = ([TimeSpan]::FromMinutes(10))
+    )
+    if ($null -eq $OfflineSince) {
+        return "observe"
+    }
+    $offlineValue = [DateTime]$OfflineSince
+    if ($Now - $offlineValue -lt $Grace) {
+        return "wait"
+    }
+    if ($null -ne $LastRestart) {
+        $restartValue = [DateTime]$LastRestart
+        if ($Now - $restartValue -lt $Cooldown) {
+            return "cooldown"
+        }
+    }
+    return "restart"
+}
+
 function Invoke-Checked {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,

@@ -37,6 +37,33 @@ try {
 }
 Assert-Equal $invalidSplitFailed $true "Termux monitor requires Termux bot"
 
+$now = [DateTime]"2026-12-14T10:00:00Z"
+Assert-Equal `
+    (Get-MeetMonitorRecoveryDecision -Now $now -OfflineSince $null -LastRestart $null) `
+    "observe" `
+    "first offline observation"
+Assert-Equal `
+    (Get-MeetMonitorRecoveryDecision `
+        -Now $now `
+        -OfflineSince $now.AddMinutes(-2) `
+        -LastRestart $null) `
+    "wait" `
+    "offline grace period"
+Assert-Equal `
+    (Get-MeetMonitorRecoveryDecision `
+        -Now $now `
+        -OfflineSince $now.AddMinutes(-4) `
+        -LastRestart $now.AddMinutes(-5)) `
+    "cooldown" `
+    "restart cooldown"
+Assert-Equal `
+    (Get-MeetMonitorRecoveryDecision `
+        -Now $now `
+        -OfflineSince $now.AddMinutes(-4) `
+        -LastRestart $now.AddMinutes(-11)) `
+    "restart" `
+    "sustained offline recovery"
+
 $emptyRemoteFailed = $false
 try {
     Get-UpdateDecision -Deployed "abc" -Remote ""
@@ -93,8 +120,32 @@ Assert-Equal `
     $true `
     "Meet Monitor task can clear the media permission prompt"
 Assert-Equal `
+    ($meetInstallerSource -match '--use-fake-device-for-media-stream') `
+    $true `
+    "Meet Monitor task cannot capture physical camera or microphone input"
+Assert-Equal `
     ($meetInstallerSource -match '--enable-logging|--v=1') `
     $false `
     "Meet Monitor task avoids unbounded verbose diagnostics"
+
+$watchdogSource = Get-Content `
+    -LiteralPath (Join-Path $PSScriptRoot "watch-meet-monitor-windows.ps1") `
+    -Raw
+Assert-Equal `
+    ($watchdogSource -match 'Get-MeetMonitorRecoveryDecision') `
+    $true `
+    "Meet Monitor watchdog uses bounded recovery decisions"
+Assert-Equal `
+    ($watchdogSource -match '--use-fake-device-for-media-stream') `
+    $true `
+    "Meet Monitor watchdog patches unsafe existing tasks"
+
+$autoDeploySource = Get-Content `
+    -LiteralPath (Join-Path $PSScriptRoot "auto-deploy.ps1") `
+    -Raw
+Assert-Equal `
+    ($autoDeploySource -match 'watch-meet-monitor-windows\.ps1') `
+    $true `
+    "Windows auto-deploy checks Meet Monitor health"
 
 Write-Output "deploy-lib tests passed"

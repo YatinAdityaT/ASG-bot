@@ -131,6 +131,28 @@ try {
                 -Path $deployLog `
                 -Message "restarted current commit $remoteCommit in $desiredRuntimeMode mode"
         }
+        if ($activeMonitorTarget -eq "windows") {
+            $monitorWatchdog = Join-Path `
+                $DeployRoot `
+                "scripts\deploy\watch-meet-monitor-windows.ps1"
+            if (Test-Path -LiteralPath $monitorWatchdog -PathType Leaf) {
+                try {
+                    $watchdogResult = (
+                        & $monitorWatchdog -DeployRoot $DeployRoot |
+                        Out-String
+                    ).Trim()
+                    if ($watchdogResult -ne "Meet Monitor is online.") {
+                        Write-DeployLog `
+                            -Path $deployLog `
+                            -Message $watchdogResult
+                    }
+                } catch {
+                    Write-DeployLog `
+                        -Path $deployLog `
+                        -Message "Meet Monitor recovery failed: $($_.Exception.Message)"
+                }
+            }
+        }
         return
     }
 
