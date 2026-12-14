@@ -35,6 +35,7 @@ The final phone design used:
 - native Termux packages `chromium`, `dbus`, `termux-x11-nightly`,
   `xorg-server-xvfb`, `python`, `curl`, `jq`, `util-linux`, and repository
   helpers;
+- the optional `llama-cpp` local-assistant runtime and its downloaded models;
 - a persistent Chromium profile and generated unpacked Meet Monitor extension;
 - Termux auto-deploy and supervisor scripts;
 - Cloudflare Tunnel for the attendance site;
@@ -145,13 +146,20 @@ The retirement procedure is:
 
 1. Confirm both tracked active targets are `windows`.
 2. Confirm an encrypted off-phone rollback bundle exists.
-3. Stop the phone bot, monitor, tunnel, and supervisors.
-4. Remove `~/ASG-bot` and `~/.local/share/asg-bot-deploy`.
-5. Remove project-created shared-storage scripts, logs, extension exports, and
+3. Copy `scripts/deploy/uninstall-phone-runtime-termux.sh` to shared storage
+   and run it from Termux with `--audit`, followed by `--purge`. It stops the
+   processes and recovery job, releases the wake lock, removes the checkout
+   and private state, and uninstalls the dedicated browser/X11, tunnel, and
+   local-assistant packages.
+4. Remove project-created shared-storage scripts, logs, extension exports, and
    the phone copy of the encrypted bundle.
-6. Remove the added native Termux browser/X11 packages.
-7. Disable Tailscale always-on VPN and battery exceptions.
-8. Uninstall Termux:X11, Tailscale, and Vivaldi.
-9. Keep the pre-existing Termux app itself unless the owner explicitly asks to
+5. Disable Tailscale always-on VPN and battery exceptions.
+6. Uninstall Termux:X11, Tailscale, and Vivaldi.
+7. Keep the pre-existing Termux app itself unless the owner explicitly asks to
    remove it.
-10. Verify no ASG bot, Chromium/X11, Cloudflare, or Tailscale processes remain.
+8. Verify no ASG bot, Chromium/X11, Cloudflare, local-assistant, or Tailscale
+   processes remain.
+
+The 14 December 2026 retirement followed this procedure. The final audit found
+no project packages, paths, or processes in Termux; Android retained only the
+pre-existing `com.termux` app.
