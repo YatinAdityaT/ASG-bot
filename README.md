@@ -631,10 +631,13 @@ encrypted bundle. To cancel before switching, resume the phone with:
 
 #### Headless Meet Monitor on Termux
 
-The phone can run desktop Chromium inside Debian/proot on an Xvfb virtual
-display. This keeps the Meet page and extension rendered while Android's
-physical display is fully off. The WhatsApp bot host and Meet monitor host are
-selected independently:
+The phone can run native Termux Chromium on an Xvfb virtual display. This keeps
+the Meet page and extension rendered while Android's physical display is fully
+off. The WhatsApp bot host and Meet monitor host are selected independently:
+
+The retired Samsung M32 deployment, exact known-working commit, restoration,
+and decommission steps are archived in
+[`docs/phone-runtime-runbook.md`](docs/phone-runtime-runbook.md).
 
 - `scripts/deploy/active-bot-target.txt` selects the WhatsApp bot.
 - `scripts/deploy/active-meet-monitor-target.txt` selects the Meet browser.
