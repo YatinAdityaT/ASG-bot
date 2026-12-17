@@ -13,11 +13,9 @@ import (
 )
 
 var (
-	botCommandPrefix    = regexp.MustCompile(`(?i)^bot(?:\s*[,:\-]\s*|\s+)(.+)$`)
-	botCommandOnly      = regexp.MustCompile(`(?i)^bot\s*[,:\-]?\s*$`)
-	safeBotAliasCommand = regexp.MustCompile(
-		`(?i)^/(?:ping|help|status|incall|tonelist|rlist)$|^/remind\s+.+$`,
-	)
+	botCommandPrefix       = regexp.MustCompile(`(?i)^bot(?:\s*[,:\-]\s*|\s+)(.+)$`)
+	botCommandOnly         = regexp.MustCompile(`(?i)^bot\s*[,:\-]?\s*$`)
+	blockedBotAliasCommand = regexp.MustCompile(`(?i)^/die$`)
 )
 
 func (cm *CommandManager) RouteMessage(db *sql.DB, ctx context.Context, evt *events.Message) error {
@@ -38,7 +36,7 @@ func (cm *CommandManager) RouteMessageHandled(
 	}
 
 	isBotAlias := botCommandPrefix.MatchString(rawText)
-	if isBotAlias && !safeBotAliasCommand.MatchString(messageText) {
+	if isBotAlias && blockedBotAliasCommand.MatchString(messageText) {
 		return false, nil
 	}
 	handled, err := cm.routeCommandText(db, ctx, evt, messageText)

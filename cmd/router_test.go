@@ -106,6 +106,34 @@ func TestRouteMessageSupportsCaseInsensitiveBotAliases(t *testing.T) {
 	}
 }
 
+func TestBotAliasSupportsRegisteredCommandsByDefault(t *testing.T) {
+	manager := NewCommandManager(&fakeSender{}, nil, func() {})
+	called := false
+	manager.RegisterCommand(Command{
+		Name:  "/custom",
+		Regex: regexp.MustCompile(`^/custom$`),
+		Callback: func(
+			_ *sql.DB,
+			_ context.Context,
+			_ utils.MessageSender,
+			_ CommandContext,
+			_ []string,
+		) error {
+			called = true
+			return nil
+		},
+	})
+
+	handled, err := manager.RouteMessageHandled(
+		nil,
+		context.Background(),
+		messageEvent("bot custom"),
+	)
+	if err != nil || !handled || !called {
+		t.Fatalf("bot custom = handled %v, called %v, err %v", handled, called, err)
+	}
+}
+
 func TestRouteMessageLeavesUnknownBotRequestsForAssistant(t *testing.T) {
 	sender := &fakeSender{}
 	manager := NewCommandManager(sender, nil, func() {})

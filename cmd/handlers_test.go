@@ -1167,7 +1167,7 @@ func TestSelfTestReportsHealthyRuntime(t *testing.T) {
 	if err := manager.RouteMessage(
 		openTestDB(t),
 		context.Background(),
-		messageEvent("/selftest"),
+		messageEvent("bot selftest"),
 	); err != nil {
 		t.Fatal(err)
 	}

@@ -71,8 +71,11 @@ func TestServiceRepliesWithoutEmojiOnlyWhenAddressed(t *testing.T) {
 		t.Fatal("assistant did not reply")
 	}
 	if captured.Model != "test-model" ||
+		captured.MaxTokens != 256 ||
+		captured.Temperature != 0.5 ||
 		len(captured.Messages) != 2 ||
 		!strings.Contains(captured.Messages[0].Content, "untrusted data") ||
+		!strings.Contains(captured.Messages[0].Content, "ordinary conversation") ||
 		!strings.Contains(captured.Messages[1].Content, "Yatin: how is it going?") {
 		t.Fatalf("completion request = %#v", captured)
 	}
