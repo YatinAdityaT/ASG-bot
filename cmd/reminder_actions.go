@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	snoozeUsage     = "Reply to a fired reminder with /snooze 30 minutes."
+	snoozeUsage     = "Reply with /snooze 30 minutes, /snooze 3pm, or /snooze tomorrow at 3pm."
 	rescheduleUsage = "Reply to a fired reminder with /reschedule tomorrow at 3pm."
 )
 
@@ -31,10 +31,7 @@ func (cm *CommandManager) handleSnooze(
 	args []string,
 ) error {
 	now := cm.now()
-	next, err := utils.ParseFutureTime(strings.TrimSpace(args[0]), now)
-	if err != nil {
-		next, err = utils.ParseFutureTime("in "+strings.TrimSpace(args[0]), now)
-	}
+	next, err := utils.ParseSnoozeTime(strings.TrimSpace(args[0]), now)
 	if err != nil {
 		return cm.replyReminderAction(ctx, client, commandCtx, snoozeUsage)
 	}

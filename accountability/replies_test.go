@@ -131,6 +131,44 @@ func TestBareSnoozeNumberMeansMinutes(t *testing.T) {
 	}
 }
 
+func TestSnoozeReplyAcceptsNaturalClockTime(t *testing.T) {
+	ist := time.FixedZone("IST", int((5*time.Hour+30*time.Minute)/time.Second))
+	now := time.Date(2026, 12, 17, 14, 0, 0, 0, ist)
+	action, recognized := parseReplyAction("snooze 3pm", now)
+	want := time.Date(2026, 12, 17, 15, 0, 0, 0, ist)
+	if !recognized || action.Kind != "snooze" ||
+		!action.SnoozeUntil.Equal(want) {
+		t.Fatalf("parseReplyAction() = %#v, %v; want %v", action, recognized, want)
+	}
+}
+
+func TestInvalidSnoozeExplainsValidFormatsWithoutConsumingPrompt(t *testing.T) {
+	store, ctx, action := testStartAction(t)
+	if err := store.MarkDelivered(ctx, action, "BAD-SNOOZE", action.DueAt); err != nil {
+		t.Fatal(err)
+	}
+	sender := &replyTestSender{}
+	handler := NewReplyHandler(store, sender, func() time.Time {
+		return action.DueAt
+	})
+	event := accountabilityReplyEvent(
+		t, action.ChatID, action.OwnerJID, "", "snooze sometime", "BAD-SNOOZE",
+	)
+	handled, err := handler.HandleAccountabilityReply(ctx, event)
+	if err != nil || !handled {
+		t.Fatalf("invalid snooze handled=%v err=%v", handled, err)
+	}
+	got := sender.messages[len(sender.messages)-1].
+		GetExtendedTextMessage().GetText()
+	if !strings.Contains(got, "snooze 3pm") {
+		t.Fatalf("invalid snooze reply = %q", got)
+	}
+	actions := due(t, store, ctx, action.ScheduledStart.Add(action.Followup))
+	if len(actions) != 1 || actions[0].Phase != PhaseFollowup {
+		t.Fatalf("invalid snooze consumed prompt: %#v", actions)
+	}
+}
+
 func TestOwnerCanFinishUsingAlreadyHandledStartPrompt(t *testing.T) {
 	store, ctx, action := testStartAction(t)
 	if err := store.MarkDelivered(ctx, action, "START-AND-DONE", action.DueAt); err != nil {

@@ -5,18 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"whatsappBot/utils"
-)
-
-var snoozeReplyPattern = regexp.MustCompile(
-	`(?i)^snooze\s+(\d+)(?:\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours))?$`,
 )
 
 type ReplyHandler struct {
@@ -75,6 +69,13 @@ func (h *ReplyHandler) HandleAccountabilityReply(
 			evt.Info.ID, evt.Info.Sender,
 		)
 	}
+	if action.Kind == "invalid-snooze" {
+		return true, utils.ReplyToMessage(
+			ctx, h.sender, evt.Info.Chat,
+			"Try snooze 15m, snooze 3pm, or snooze tomorrow at 3pm.",
+			evt.Info.ID, evt.Info.Sender,
+		)
+	}
 
 	result, err := h.store.ApplyReply(ctx, delivery, action)
 	if errors.Is(err, ErrAlreadyActed) || errors.Is(err, ErrNotActionable) {
@@ -112,23 +113,17 @@ func parseReplyAction(text string, now time.Time) (ReplyAction, bool) {
 			ActedAt: now,
 		}, true
 	}
-	match := snoozeReplyPattern.FindStringSubmatch(clean)
-	if len(match) == 3 {
-		value, err := strconv.Atoi(match[1])
-		if err != nil || value <= 0 {
-			return ReplyAction{}, false
-		}
-		unit := strings.ToLower(match[2])
-		duration := time.Duration(value) * time.Minute
-		if strings.HasPrefix(unit, "h") {
-			duration = time.Duration(value) * time.Hour
-		}
-		if duration > 24*time.Hour {
-			return ReplyAction{}, false
+	if lower == "snooze" || strings.HasPrefix(lower, "snooze ") {
+		snoozeUntil, err := utils.ParseSnoozeTime(
+			strings.TrimSpace(clean[len("snooze"):]),
+			now,
+		)
+		if err != nil {
+			return ReplyAction{Kind: "invalid-snooze", ActedAt: now}, true
 		}
 		return ReplyAction{
 			Kind:        "snooze",
-			SnoozeUntil: now.Add(duration),
+			SnoozeUntil: snoozeUntil,
 			ActedAt:     now,
 		}, true
 	}

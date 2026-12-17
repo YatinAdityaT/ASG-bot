@@ -103,27 +103,27 @@ func accountabilityPrompt(action accountability.Action) (string, []string) {
 	case accountability.PhasePreparation:
 		return fmt.Sprintf(
 			"🧰 @%s, %s starts at %s. Time to get ready.\n\n"+
-				"Reply to this message with started, snooze 15m, or skip <reason>.",
+				"Reply with started, snooze 15m, snooze 3pm, or skip <reason>.",
 			owner, action.RoutineName, start,
 		), []string{action.OwnerJID}
 	case accountability.PhaseStart:
 		if details := routineDetails(action.RoutineName); details != "" {
 			return fmt.Sprintf(
 				"▶️ @%s, it is time for %s.\n\n%s\n\n"+
-					"Reply to this message with started, snooze 12h, "+
+					"Reply with started, snooze 12h, snooze 3pm, "+
 					"or skip <reason>.",
 				owner, action.RoutineName, details,
 			), []string{action.OwnerJID}
 		}
 		return fmt.Sprintf(
 			"▶️ @%s, it is time for %s.\n\n"+
-				"Reply to this message with started, snooze 15m, or skip <reason>.",
+				"Reply with started, snooze 15m, snooze 3pm, or skip <reason>.",
 			owner, action.RoutineName,
 		), []string{action.OwnerJID}
 	case accountability.PhaseFollowup:
 		return fmt.Sprintf(
 			"⏰ @%s, are you starting %s?\n\n"+
-				"Reply to this message with started, snooze 15m, or skip <reason>.",
+				"Reply with started, snooze 15m, snooze 3pm, or skip <reason>.",
 			owner, action.RoutineName,
 		), []string{action.OwnerJID}
 	case accountability.PhaseEscalation:

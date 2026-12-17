@@ -207,8 +207,8 @@ func NewCommandManager(client utils.MessageSender, admins []string, shutdown con
 	})
 
 	cm.RegisterCommand(Command{
-		Name:           "/snooze <duration>",
-		Description:    "Reply to a fired reminder to delay it, for example /snooze 30 minutes.",
+		Name:           "/snooze <time>",
+		Description:    "Reply to a fired reminder to delay it, for example /snooze 30 minutes or /snooze 3pm.",
 		Regex:          regexp.MustCompile(`^/snooze\s+(.+)$`),
 		Callback:       cm.handleSnooze,
 		IsAdminCommand: false,
