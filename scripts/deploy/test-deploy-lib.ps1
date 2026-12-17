@@ -124,6 +124,10 @@ Assert-Equal `
     $true `
     "Meet Monitor task cannot capture physical camera or microphone input"
 Assert-Equal `
+    ($meetInstallerSource -match '--test-type') `
+    $true `
+    "Meet Monitor task suppresses Chrome's test-flag warning"
+Assert-Equal `
     ($meetInstallerSource -match '--enable-logging|--v=1') `
     $false `
     "Meet Monitor task avoids unbounded verbose diagnostics"
@@ -139,6 +143,10 @@ Assert-Equal `
     ($watchdogSource -match '--use-fake-device-for-media-stream') `
     $true `
     "Meet Monitor watchdog patches unsafe existing tasks"
+Assert-Equal `
+    ($watchdogSource -match '--test-type') `
+    $true `
+    "Meet Monitor watchdog keeps the test-flag warning suppressed"
 
 $autoDeploySource = Get-Content `
     -LiteralPath (Join-Path $PSScriptRoot "auto-deploy.ps1") `

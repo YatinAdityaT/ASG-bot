@@ -17,17 +17,19 @@ if ($null -eq $task) {
 }
 
 $action = @($task.Actions)[0]
-if ($action.Arguments -notmatch '(?:^|\s)--use-fake-device-for-media-stream(?:\s|$)') {
-    $safeArguments = if (
-        $action.Arguments -match '(?:^|\s)--use-fake-ui-for-media-stream(?:\s|$)'
-    ) {
-        $action.Arguments.Replace(
-            "--use-fake-ui-for-media-stream",
-            "--use-fake-ui-for-media-stream --use-fake-device-for-media-stream"
-        )
-    } else {
-        "--use-fake-device-for-media-stream $($action.Arguments)"
+$safeArguments = $action.Arguments
+$actionNeedsUpdate = $false
+foreach ($requiredSwitch in @(
+    "--use-fake-device-for-media-stream",
+    "--test-type"
+)) {
+    $escapedSwitch = [regex]::Escape($requiredSwitch)
+    if ($safeArguments -notmatch "(?:^|\s)$escapedSwitch(?:\s|$)") {
+        $safeArguments = "$requiredSwitch $safeArguments"
+        $actionNeedsUpdate = $true
     }
+}
+if ($actionNeedsUpdate) {
     $actionParameters = @{
         Execute  = $action.Execute
         Argument = $safeArguments
