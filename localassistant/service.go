@@ -101,11 +101,12 @@ type chatMessage struct {
 }
 
 type completionRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens"`
-	Stream      bool          `json:"stream"`
+	Model           string        `json:"model"`
+	Messages        []chatMessage `json:"messages"`
+	Temperature     float64       `json:"temperature"`
+	MaxTokens       int           `json:"max_tokens"`
+	ReasoningEffort string        `json:"reasoning_effort"`
+	Stream          bool          `json:"stream"`
 }
 
 type completionResponse struct {
@@ -277,11 +278,12 @@ func (service *Service) complete(
 	messages []chatMessage,
 ) (string, error) {
 	body, err := json.Marshal(completionRequest{
-		Model:       service.model,
-		Messages:    messages,
-		Temperature: 0.5,
-		MaxTokens:   256,
-		Stream:      false,
+		Model:           service.model,
+		Messages:        messages,
+		Temperature:     0.5,
+		MaxTokens:       256,
+		ReasoningEffort: "none",
+		Stream:          false,
 	})
 	if err != nil {
 		return "", err

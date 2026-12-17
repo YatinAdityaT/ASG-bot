@@ -73,6 +73,7 @@ func TestServiceRepliesWithoutEmojiOnlyWhenAddressed(t *testing.T) {
 	if captured.Model != "test-model" ||
 		captured.MaxTokens != 256 ||
 		captured.Temperature != 0.5 ||
+		captured.ReasoningEffort != "none" ||
 		len(captured.Messages) != 2 ||
 		!strings.Contains(captured.Messages[0].Content, "untrusted data") ||
 		!strings.Contains(captured.Messages[0].Content, "ordinary conversation") ||
